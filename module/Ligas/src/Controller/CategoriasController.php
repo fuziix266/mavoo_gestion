@@ -33,6 +33,8 @@ class CategoriasController extends AbstractActionController
         $usadas = [];
         $evento = null;
 
+        $totalBloques = 0;
+        $totalRequerido = 0;
         if ($uuid) {
             $eventoResult = $this->dbQuery(
                 'SELECT e.* FROM mod_eventos e WHERE e.uuid = ? LIMIT 1',
@@ -41,15 +43,31 @@ class CategoriasController extends AbstractActionController
             $evento = $eventoResult[0] ?? null;
 
             if ($evento) {
+                $eventoId = (int) $evento['id'];
                 $categorias = $this->dbQuery(
                     'SELECT c.*, cl.titulo, cl.subtitulo, cl.icono, cl.orden AS lista_orden
                      FROM mod_gestion_categorias c
                      LEFT JOIN mod_gestion_categorias_listas cl ON cl.uuid = c.categoria
                      WHERE c.mod_evento_id = ? AND c.activo = 1
                      ORDER BY COALESCE(cl.orden, 999) ASC, c.created_at ASC',
-                    [(int) $evento['id']]
+                    [$eventoId]
                 );
                 $usadas = array_column($categorias, 'categoria');
+                foreach ($categorias as $cRow) {
+                    $pArr = json_decode((string) ($cRow['partidos'] ?? '[]'), true);
+                    if (is_array($pArr)) {
+                        $totalRequerido += count($pArr);
+                    }
+                }
+                $ajRow = $this->dbQuery('SELECT bloques_grupo FROM mod_gestion_ajustes WHERE evento_id = ? ORDER BY id DESC LIMIT 1', [$eventoId]);
+                $bloquesGrupo = $ajRow[0]['bloques_grupo'] ?? '01:00';
+                $sedesRows = $this->dbQuery('SELECT id, fecha_inicio, fecha_cierre FROM mod_gestion_sedes WHERE mod_evento_id = ? AND activo = 1', [$eventoId]);
+                foreach ($sedesRows as $sRow) {
+                    $canchasRow = $this->dbQuery('SELECT COALESCE(SUM(cantidad), 0) AS total FROM mod_gestion_sedes_canchas WHERE mod_gestion_sede_id = ? AND activo = 1', [(int) $sRow['id']]);
+                    $canchasTot = (int) ($canchasRow[0]['total'] ?? 0);
+                    $bloquesList = function_exists('calcular_bloques') ? calcular_bloques($sRow['fecha_inicio'] ?? '', $sRow['fecha_cierre'] ?? '', $bloquesGrupo ?: '01:00') : [];
+                    $totalBloques += count($bloquesList) * $canchasTot;
+                }
 
                 $categoriasOrdenadas = $this->dbQuery(
                     'SELECT * FROM mod_gestion_categorias_listas
@@ -77,6 +95,8 @@ class CategoriasController extends AbstractActionController
             'categorias' => $categorias,
             'categoriasOrdenadas' => $categoriasOrdenadas,
             'usadas' => $usadas,
+            'total_bloques' => $totalBloques,
+            'total_requerido' => $totalRequerido,
         ]);
     }
 
@@ -268,10 +288,17 @@ class CategoriasController extends AbstractActionController
             $partidosTodos = array_merge($partidosTodos, $partidosPlayoff);
         }
 
-        $ok = $this->dbWrite(
-            'UPDATE mod_gestion_categorias SET estructura = ?, estructura_info = ?, partidos = ?, updated_at = NOW() WHERE uuid = ?',
-            [$letra, json_encode($infoArray), json_encode($partidosTodos), $categoriaUuid]
-        );
+        if (ctype_digit((string) $categoriaUuid)) {
+            $ok = $this->dbWrite(
+                'UPDATE mod_gestion_categorias SET estructura = ?, estructura_info = ?, partidos = ?, updated_at = NOW() WHERE id = ?',
+                [$letra, json_encode($infoArray), json_encode($partidosTodos), (int) $categoriaUuid]
+            );
+        } else {
+            $ok = $this->dbWrite(
+                'UPDATE mod_gestion_categorias SET estructura = ?, estructura_info = ?, partidos = ?, updated_at = NOW() WHERE uuid = ?',
+                [$letra, json_encode($infoArray), json_encode($partidosTodos), $categoriaUuid]
+            );
+        }
 
         return new JsonModel([
             'ok' => (bool) $ok,
@@ -726,7 +753,7 @@ class CategoriasController extends AbstractActionController
         }
         try {
             return $this->dbQuery(
-                'SELECT uuid, titulo, inscripcion, referencia_utc FROM mod_eventos WHERE deporte = ? ORDER BY referencia_utc DESC LIMIT 30',
+                'SELECT id, uuid, titulo, inscripcion, referencia_utc FROM mod_eventos WHERE deporte = ? ORDER BY referencia_utc DESC LIMIT 30',
                 [$deporte]
             );
         } catch (\Throwable $e) {

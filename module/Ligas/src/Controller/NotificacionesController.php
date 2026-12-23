@@ -187,7 +187,7 @@ class NotificacionesController extends AbstractActionController
         }
 
         return $this->dbQuery(
-            'SELECT uuid, titulo, inscripcion, referencia_utc FROM mod_eventos WHERE deporte = ? ORDER BY referencia_utc DESC LIMIT 30',
+            'SELECT id, uuid, titulo, inscripcion, referencia_utc FROM mod_eventos WHERE deporte = ? ORDER BY referencia_utc DESC LIMIT 30',
             [$deporte]
         );
     }

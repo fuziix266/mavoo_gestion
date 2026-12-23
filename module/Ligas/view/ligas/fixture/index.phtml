@@ -194,7 +194,7 @@ $categoriasRows = $this->categoriasRows ?? [];
                                 <span aria-hidden="true">&times;</span>
                             </button>
                         </div>
-                        <form action="<?= $this->url('ligas.fixture.reiniciar-avanzado', ['deporte' => $deporte ?? 'padel', 'uuid' => ($evento['uuid'] ?? '')]) ?>" method="POST">
+                        <form id="formReiniciarAvanzado" action="<?= $this->url('ligas.fixture.reiniciar-avanzado', ['deporte' => $deporte ?? 'padel', 'uuid' => ($evento['uuid'] ?? '')]) ?>" method="POST">
                             
                             <input type="hidden" name="evento_uuid" value="<?= ($evento['uuid'] ?? '') ?>">
                             <div class="modal-body">
@@ -202,8 +202,12 @@ $categoriasRows = $this->categoriasRows ?? [];
                                     <label for="categoriaSelectReset" class="form-label"><?= __('deporte_padel.seleccione_categoria_reiniciar') ?></label>
                                     <select class="form-select" id="categoriaSelectReset" name="id_categoria" required>
                                         <option value=""><?= __('deporte_padel.seleccionar_categoria') ?></option>
-                                        <?php foreach($categorias as $categoria): ?>
-                                            <option value="<?= $categoria->id ?>"><?= $categoria->categoriaLista->titulo ?> - <?= $categoria->categoriaLista->subtitulo ?></option>
+                                        <?php foreach($categorias as $catRaw):
+                                            $catArr = is_array($catRaw) ? $catRaw : (array) $catRaw;
+                                            $catTit = $catArr['titulo'] ?? ($catArr['categoriaLista']->titulo ?? '');
+                                            $catSub = $catArr['subtitulo'] ?? ($catArr['categoriaLista']->subtitulo ?? '');
+                                        ?>
+                                            <option value="<?= $this->escapeHtmlAttr((string) ($catArr['id'] ?? '')) ?>"><?= $this->escapeHtml(trim($catTit . ' - ' . $catSub)) ?></option>
                                         <?php endforeach; ?>
                                     </select>
                                 </div>
@@ -229,6 +233,7 @@ $categoriasRows = $this->categoriasRows ?? [];
                             </button>
                         </div>
                         <div class="modal-body">
+                            <div class="table-responsive">
                             <table class="table table-striped table-bordered">
                                 <thead>
                                     <tr>
@@ -242,6 +247,7 @@ $categoriasRows = $this->categoriasRows ?? [];
                                 <tbody id="fixtureTableBody">
                                 </tbody>
                             </table>
+                            </div>
                         </div>
                         <div class="modal-footer">
                             <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><?= __('deporte_padel.cerrar') ?></button>
@@ -249,22 +255,27 @@ $categoriasRows = $this->categoriasRows ?? [];
                     </div>
                 </div>
             </div>
-            <?php foreach ($categorias as $categoria): ?>
+            <?php foreach ($categorias as $catRaw):
+                $categoria = is_object($catRaw) ? $catRaw : (object) $catRaw;
+                $catIcono = $categoria->icono ?? ($categoria->categoriaLista->icono ?? '');
+                $catTitulo = $categoria->titulo ?? ($categoria->categoriaLista->titulo ?? '');
+                $catSubtitulo = $categoria->subtitulo ?? ($categoria->categoriaLista->subtitulo ?? '');
+            ?>
                 <div class="col-xxl-12">
                     <div class="card">
                         <div class="card-body">
                             <div class="d-flex justify-content-left align-items-center">
                                 <div class="h-30 w-30 d-flex-center b-r-50 overflow-hidden me-2">
-                                    <?= $categoria->categoriaLista->icono ?>
+                                    <?= $catIcono ?>
                                 </div>
                                 <div>
-                                    <h6 class="f-s-15 mb-0"><?= $categoria->categoriaLista->titulo ?></h6>
-                                    <p class="text-secondary f-s-13 mb-0"><?= $categoria->categoriaLista->subtitulo ?></p>
+                                    <h6 class="f-s-15 mb-0"><?= $this->escapeHtml((string) $catTitulo) ?></h6>
+                                    <p class="text-secondary f-s-13 mb-0"><?= $this->escapeHtml((string) $catSubtitulo) ?></p>
                                 </div>
                                 <?php
-                                    $fixtureProg = mod_gestion_lookup('mod_gestion_fixture_progs', 'mod_evento_id', $categoria->mod_evento_id ?? null);
-                                    $duelos = $fixtureProg ? (is_string($fixtureProg->duelos) ? json_decode($fixtureProg->duelos, true) ?? [] : (is_array($fixtureProg->duelos) ? $fixtureProg->duelos : [])) : [];
-                                    $partidos = is_string($categoria->partidos) ? json_decode($categoria->partidos, true) ?? [] : (is_array($categoria->partidos) ? $categoria->partidos : []);
+                                    $fixtureProgCat = mod_gestion_lookup('mod_gestion_fixture_prog', 'mod_evento_id', $categoria->mod_evento_id ?? null);
+                                    $duelos = $fixtureProgCat ? (is_string($fixtureProgCat['duelos'] ?? null) ? (json_decode($fixtureProgCat['duelos'], true) ?? []) : (is_array($fixtureProgCat['duelos'] ?? null) ? $fixtureProgCat['duelos'] : [])) : [];
+                                    $partidos = is_string($categoria->partidos ?? null) ? (json_decode($categoria->partidos, true) ?? []) : (is_array($categoria->partidos ?? null) ? $categoria->partidos : []);
                                     $duelosConFase = array_map(function ($duelo) use ($partidos, $categoria) {
                                         $partidoIdx = $duelo['partido_idx'] - 1;
                                         if (isset($partidos[$partidoIdx]) && $duelo['categoria_id'] == $categoria->id) {
@@ -329,13 +340,13 @@ $categoriasRows = $this->categoriasRows ?? [];
                     </div>
                 </div>
             </div>
-            <?php foreach($sedes as $sede): ?>
+            <?php foreach($sedes as $sedeRaw): $sede = is_object($sedeRaw) ? $sedeRaw : (object) $sedeRaw; $sedeCanchas = is_array($sede->canchas ?? null) ? $sede->canchas : []; $sedeTotalCanchas = array_sum(array_map(fn($c) => (int) (is_array($c) ? ($c["cantidad"] ?? 0) : ($c->cantidad ?? 0)), $sedeCanchas)); ?>
                 <div class="col-xxl-12">
                     <div class="card equal-card">
                         <div class="card-header">
                             <h5>
-                                <?= \Carbon\Carbon::parse($sede->fecha_inicio)->isoFormat('dddd D \d\e MMMM HH:mm') ?> -
-                                <?= \Carbon\Carbon::parse($sede->fecha_cierre)->isoFormat('dddd D \d\e MMMM HH:mm') ?>
+                                <?= !empty($sede->fecha_inicio) ? date('d/m/Y H:i', strtotime((string) $sede->fecha_inicio)) : '' ?> -
+                                <?= !empty($sede->fecha_cierre) ? date('d/m/Y H:i', strtotime((string) $sede->fecha_cierre)) : '' ?>
                             </h5>
                             <div style="display: flex; gap: 10px; margin-top: 10px;">
                                 <button class="bloquear-todos" data-sede-id="<?= $sede->id ?>" data-evento-id="<?= $sede->mod_evento_id ?? '' ?>" style="font-size: 14px; padding: 8px 16px; color: white; background-color: #dc3545; border: none; border-radius: 4px; cursor: pointer;">
@@ -347,7 +358,7 @@ $categoriasRows = $this->categoriasRows ?? [];
                             </div>
                         </div>
             <div id="scrollTop-<?= $sede->id ?>" style="overflow-x: auto; overflow-y: hidden; width: 100%; max-width: none; scrollbar-width: thin; scrollbar-color: #007bff #e9ecef;">
-                <div style="width: <?= 150 + ($sede->canchas->sum('cantidad') * 140) + ($sede->canchas->sum('cantidad') * 9) ?>px; height: 1px; min-width: 100%;"></div>
+                <div style="width: <?= 150 + ($sedeTotalCanchas * 140) + ($sedeTotalCanchas * 9) ?>px; height: 1px; min-width: 100%;"></div>
             </div>
             <div id="scrollBottom-<?= $sede->id ?>" class="card-body" style="overflow-x: auto; white-space: nowrap; width: 100%; max-width: none; scrollbar-width: thin; scrollbar-color: #007bff #e9ecef;">
     <style>
@@ -376,10 +387,10 @@ $categoriasRows = $this->categoriasRows ?? [];
                                     <tr>
                                         <th></th>
                                         <?php
-                                            $totalCanchas = $sede->canchas->sum('cantidad');
+                                            $totalCanchas = $sedeTotalCanchas;
                                             $canchaIndex = 1;
                                         ?>
-                                        <?php foreach($sede->canchas as $cancha): ?>
+                                        <?php foreach($sedeCanchas as $canchaRaw): $cancha = is_object($canchaRaw) ? $canchaRaw : (object) $canchaRaw; ?>
                                             <?php for($i = 1; $i <= $cancha->cantidad; $i++): ?>
                                                 <th style="border-radius: 8px; padding: 12px; text-align: center; font-weight: bold;">
                                                     <?= __('deporte_padel.cancha') ?> <?= $canchaIndex ?><br/>
@@ -401,49 +412,42 @@ $categoriasRows = $this->categoriasRows ?? [];
                                 </thead>
                                 <tbody>
                                     <?php
-                                        $bloquesGrupo = $sede->evento->ajustes()->latest('created_at')->first()?->bloques_grupo ?? '01:00';
+                                        $bloquesGrupo = $ultimoAjuste['bloques_grupo'] ?? '01:00';
                                         $bloques = calcular_bloques($sede->fecha_inicio, $sede->fecha_cierre, $bloquesGrupo);
-                                        $fixture = $sede->mod_evento_id
-                                            ? mod_gestion_lookup('mod_gestion_fixture', 'mod_evento_id', $sede->mod_evento_id)
-                                            : null;
-                                        $bloqueos = $fixture ? ($fixture->bloqueos ?? []) : [];
-                                        $fixtureProg = mod_gestion_lookup('mod_gestion_fixture_progs', 'mod_evento_id', $sede->mod_evento_id ?? null);
-                                        $programados = $fixtureProg ? ($fixtureProg->fixture[$sede->id] ?? []) : [];
-                                        $duelos = $fixtureProg ? ($fixtureProg->duelos ?? []) : [];
-                                        // Cargar categorías + nóminas del evento (reemplazo Laminas del eloquent with())
-                                        $categoriasRows = \Mavoo\Model\MavooDb::getAdapter()->query(
-                                            "SELECT * FROM mod_gestion_categorias WHERE mod_evento_id = ? AND activo = 1 ORDER BY orden",
+                                        $bloqueos = $this->bloqueos[(int) $sede->id] ?? [];
+                                        $fpArr = $this->fixtureProg ? (is_array($this->fixtureProg) ? $this->fixtureProg : (array) $this->fixtureProg) : null;
+                                        $fpFixture = $fpArr ? (is_string($fpArr['fixture'] ?? null) ? (json_decode($fpArr['fixture'], true) ?: []) : (array) ($fpArr['fixture'] ?? [])) : [];
+                                        $programados = $fpFixture[$sede->id] ?? [];
+                                        $duelos = $fpArr ? (is_string($fpArr['duelos'] ?? null) ? (json_decode($fpArr['duelos'], true) ?: []) : (array) ($fpArr['duelos'] ?? [])) : [];
+                                        $adapterFix = \Mavoot\Model\MavooDb::getAdapter();
+                                        $categoriasRows = $adapterFix ? $adapterFix->query(
+                                            "SELECT * FROM mod_gestion_categorias WHERE mod_evento_id = ? AND activo = 1 ORDER BY id ASC",
                                             [$sede->mod_evento_id]
-                                        )->toArray();
+                                        )->toArray() : [];
                                         $categorias = [];
-                                        foreach ($categoriasRows as $cat) {
-                                            $cat['nominas'] = \Mavoo\Model\MavooDb::getAdapter()->query(
-                                                "SELECT * FROM mod_gestion_nominas WHERE mod_categoria_id = ? ORDER BY orden",
-                                                [$cat['id']]
-                                            )->toArray();
-                                            $cat['id'] = (int)$cat['id'];
+                                        foreach ($categoriasRows as $catRaw) {
+                                            $cat = $catRaw instanceof \ArrayObject ? $catRaw->getArrayCopy() : (array) $catRaw;
+                                            $nomRows = $adapterFix ? $adapterFix->query(
+                                                "SELECT * FROM mod_gestion_nominas WHERE mod_gestion_categoria_uuid = ? ORDER BY orden",
+                                                [$cat['uuid']]
+                                            )->toArray() : [];
+                                            $catNominas = [];
+                                            foreach ($nomRows as $nr) {
+                                                $nrArr = $nr instanceof \ArrayObject ? $nr->getArrayCopy() : (array) $nr;
+                                                $nrArr['detalles'] = $adapterFix ? array_map(
+                                                    fn($d) => $d instanceof \ArrayObject ? $d->getArrayCopy() : (array) $d,
+                                                    $adapterFix->query("SELECT * FROM mod_gestion_nominas_detalles WHERE mod_gestion_nomina_uuid = ? AND activo = 1", [$nrArr['uuid']])->toArray()
+                                                ) : [];
+                                                $catNominas[] = (object) $nrArr;
+                                            }
+                                            $cat['nominas'] = $catNominas;
+                                            $cat['id'] = (int) $cat['id'];
+                                            $cat['partidos'] = is_string($cat['partidos'] ?? null) ? (json_decode($cat['partidos'], true) ?: []) : ($cat['partidos'] ?? []);
+                                            $cat['variables'] = is_string($cat['variables'] ?? null) ? (json_decode($cat['variables'], true) ?: []) : ($cat['variables'] ?? []);
                                             $categorias[$cat['id']] = (object) $cat;
                                         }
-                                        if ($deporte == 'futbol') {
-                                            // Cargar categorías + nóminas (Laminas-compatible)
-                                            $categoriasRows = \Mavoo\Model\MavooDb::getAdapter()->query(
-                                                "SELECT * FROM mod_gestion_categorias WHERE mod_evento_id = ? AND activo = 1 ORDER BY orden",
-                                                [$sede->mod_evento_id]
-                                            )->toArray();
-                                            $categorias = [];
-                                            foreach ($categoriasRows as $cat) {
-                                                $cat['nominas'] = \Mavoo\Model\MavooDb::getAdapter()->query(
-                                                    "SELECT * FROM mod_gestion_nominas WHERE mod_categoria_id = ? AND uuid_b IS NULL ORDER BY orden",
-                                                    [$cat['id']]
-                                                )->toArray();
-                                                $cat['id'] = (int)$cat['id'];
-                                                $cat['partidos'] = is_string($cat['partidos'] ?? null) ? json_decode($cat['partidos'], true) : ($cat['partidos'] ?? []);
-                                                $cat['variables'] = is_string($cat['variables'] ?? null) ? json_decode($cat['variables'], true) : ($cat['variables'] ?? []);
-                                                $categorias[$cat['id']] = (object) $cat;
-                                            }
-                                        }
                                         $categoriasConPartidos = [];
-                                        $variables = $categoria->variables ?? [];
+                                        $variables = [];
                                         foreach ($categorias as $categoria) {
                                             $partidos = is_array($categoria->partidos) ? $categoria->partidos : [];
                                             foreach ($partidos as $idx => $partido) {
@@ -469,8 +473,8 @@ $categoriasRows = $this->categoriasRows ?? [];
                                     <?php foreach($bloques as $bloque): ?>
                                         <tr>
                                             <td style="height: 185px; font-size: 10px; width: 80px; min-width: 80px; max-width: 80px; text-align: center; vertical-align: middle; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                                                <?= \Carbon\Carbon::parse($bloque)->format('d/m H:i') ?><br/>
-                                                <?= \Carbon\Carbon::parse($bloque)->addHour()->format('d/m H:i') ?><br/>
+                                                <?= date('d/m H:i', strtotime((string) $bloque)) ?><br/>
+                                                <?= date('d/m H:i', strtotime((string) $bloque . ' +1 hour')) ?><br/>
                                                 <div style="display: flex; justify-content: center; gap: 4px;">
                                                     <button class="bloquear-fila" data-sede-id="<?= $sede->id ?>" data-evento-id="<?= $sede->mod_evento_id ?? '' ?>" data-bloque="<?= $bloque ?>" style="font-size: 15px; color: red; display: flex; align-items: center; gap: 4px; border: none; background: none; cursor: pointer;">
                                                         <i class="ti ti-lock"></i>
@@ -484,39 +488,51 @@ $categoriasRows = $this->categoriasRows ?? [];
                                             </td>
                                             <?php for($i = 1; $i <= $totalCanchas; $i++): ?>
                                                 <?php
-                                                    $isBloqueado = isset($bloqueos[$bloque][$i]) && $bloqueos[$bloque][$i];
-                                                    $partido = $programados[$bloque][$i] ?? null;
+                                                    $bloqueSec = $bloque . ':00';
+                                                    $isBloqueado = (isset($bloqueos[$bloque][$i]) && $bloqueos[$bloque][$i])
+                                                        || (isset($bloqueos[$bloqueSec][$i]) && $bloqueos[$bloqueSec][$i]);
+                                                    $partido = $programados[$bloque][$i] ?? ($programados[$bloqueSec][$i] ?? null);
                                                     $partidoData = null;
                                                     $duelo = null;
                                                     $isIniciado = false;
                                                     $hasResultado = false;
                                                     $puedePartir = true;
                                                     $ganador = null;
-                                                    if ($partido) {
+                                                    if ($partido && isset($categorias[$partido['categoria_id']])) {
                                                         $categoria = $categorias[$partido['categoria_id']];
-                                                        $variables = $categoria->variables ?? [];
-                                                        $partidos = json_decode($categoria->partidos, true) ?? [];
-                                                        $partidoData = $partidos[$partido['partido_idx'] - 1] ?? null;
+                                                        $variables = is_array($categoria->variables ?? null) ? $categoria->variables : [];
+                                                        $partidosCat = is_string($categoria->partidos ?? null) ? (json_decode($categoria->partidos, true) ?? []) : (is_array($categoria->partidos ?? null) ? $categoria->partidos : []);
+                                                        $partidoData = $partidosCat[$partido['partido_idx'] - 1] ?? null;
                                                         if ($partidoData) {
-                                                            $nominas = $categoria->nominas->keyBy('orden');
+                                                            $nominas = [];
+                                                            foreach ((array) ($categoria->nominas ?? []) as $nObj) {
+                                                                $nominas[$nObj->orden] = $nObj;
+                                                            }
                                                             if (isset($variables[$partidoData['parejaA']])) { $partidoData['parejaA'] = $variables[$partidoData['parejaA']]; }
                                                             if (isset($variables[$partidoData['parejaB']])) { $partidoData['parejaB'] = $variables[$partidoData['parejaB']]; }
                                                             $parejaA = $partidoData['parejaA'];
                                                             $parejaB = $partidoData['parejaB'];
+                                                            $getParejaNombres = static function ($pKey, array $noms, string $field = 'name'): string {
+                                                                if (!is_numeric($pKey) || !isset($noms[$pKey])) {
+                                                                    return 'Pareja no definida<br/><br/>';
+                                                                }
+                                                                $det = $noms[$pKey]->detalles ?? [];
+                                                                $names = array_filter(array_map(static fn($d) => is_array($d) ? ($d[$field] ?? ($d['name'] ?? '')) : ($d->$field ?? ($d->name ?? '')), $det));
+                                                                return !empty($names) ? implode('<br/>', $names) : 'Pareja no definida<br/><br/>';
+                                                            };
                                                             if ($deporte == 'futbol') {
-                                                                $parejaANombre = is_numeric($parejaA) && isset($nominas[$parejaA]) ? implode('<br/>', $nominas[$parejaA]->detalles->pluck('nombre')->toArray()).'<br/><br/>' : 'Equipo no definido<br/><br/>';
-                                                                $parejaBNombre = is_numeric($parejaB) && isset($nominas[$parejaB]) ? implode('<br/>', $nominas[$parejaB]->detalles->pluck('nombre')->toArray()).'<br/><br/>' : 'Equipo no definido<br/><br/>';
-                                                            }
-                                                            else {
-                                                                $parejaANombre = is_numeric($parejaA) && isset($nominas[$parejaA]) ? implode('<br/>', $nominas[$parejaA]->detalles->pluck('name')->toArray()) : 'Pareja no definida<br/><br/>';
-                                                                $parejaBNombre = is_numeric($parejaB) && isset($nominas[$parejaB]) ? implode('<br/>', $nominas[$parejaB]->detalles->pluck('name')->toArray()) : 'Pareja no definida<br/><br/>';
+                                                                $parejaANombre = is_numeric($parejaA) && isset($nominas[$parejaA]) ? $getParejaNombres($parejaA, $nominas, 'nombre') : 'Equipo no definido<br/><br/>';
+                                                                $parejaBNombre = is_numeric($parejaB) && isset($nominas[$parejaB]) ? $getParejaNombres($parejaB, $nominas, 'nombre') : 'Equipo no definido<br/><br/>';
+                                                            } else {
+                                                                $parejaANombre = $getParejaNombres($parejaA, $nominas, 'name');
+                                                                $parejaBNombre = $getParejaNombres($parejaB, $nominas, 'name');
                                                             }
                                                             if ($parejaANombre == 'Pareja no definida<br/><br/>' || $parejaBNombre == 'Pareja no definida<br/><br/>') { $puedePartir = false; }
-                                                            $totalPartidos = count($partidos);
-                                                            $titulo = mod_gestion_value('mod_gestion_categorias_listas', 'uuid', $categoria->categoria, 'titulo');
-                                                            $subtitulo = mod_gestion_value('mod_gestion_categorias_listas', 'uuid', $categoria->categoria, 'subtitulo');
+                                                            $totalPartidos = count($partidosCat);
+                                                            $titulo = mod_gestion_value('mod_gestion_categorias_listas', 'uuid', $categoria->categoria, 'titulo') ?? '';
+                                                            $subtitulo = mod_gestion_value('mod_gestion_categorias_listas', 'uuid', $categoria->categoria, 'subtitulo') ?? '';
                                                             foreach ($duelos as $d) {
-                                                                if ($d['categoria_id'] == $partido['categoria_id'] && $d['partido_idx'] == $partido['partido_idx']) {
+                                                                if (($d['categoria_id'] ?? null) == $partido['categoria_id'] && ($d['partido_idx'] ?? null) == $partido['partido_idx']) {
                                                                     $duelo = $d;
                                                                     $isIniciado = !empty($d['hora_inicio']);
                                                                     $ganador = $d['ganador'] ?? null;
@@ -771,6 +787,31 @@ $categoriasRows = $this->categoriasRows ?? [];
     <script src="<?= $this->basePath('assets/js/draggable.js') ?>"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function () {
+            const formReiniciarAvanzado = document.getElementById('formReiniciarAvanzado');
+            if (formReiniciarAvanzado) {
+                formReiniciarAvanzado.addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    if (typeof cargando === 'function') cargando();
+                    fetch(this.action, {
+                        method: 'POST',
+                        body: new FormData(this),
+                        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+                    })
+                    .then(r => r.json())
+                    .then(data => {
+                        if (data.ok || data.success) {
+                            location.reload();
+                        } else {
+                            if (typeof cerrarCargando === 'function') cerrarCargando();
+                            alert(data.error || '<?= __('deporte_padel.error') ?>');
+                        }
+                    })
+                    .catch(() => {
+                        if (typeof cerrarCargando === 'function') cerrarCargando();
+                        alert('<?= __('deporte_padel.error_solicitud') ?>');
+                    });
+                });
+            }
             const mostrarFixtureBtn = document.getElementById('mostrarFixture');
             const fixtureTableBody = document.getElementById('fixtureTableBody');
             mostrarFixtureBtn.addEventListener('click', function () {
@@ -785,7 +826,7 @@ $categoriasRows = $this->categoriasRows ?? [];
                 .then(response => response.json())
                 .then(data => {
                     fixtureTableBody.innerHTML = '';
-                    data.data.forEach(row => {
+                    (Array.isArray(data.data) ? data.data : []).forEach(row => {
                         const tr = document.createElement('tr');
                         tr.innerHTML = `
                             <td>${row.categoria}</td>
@@ -807,6 +848,7 @@ $categoriasRows = $this->categoriasRows ?? [];
                 .catch(error => {
                     console.error('<?= __('deporte_padel.error_cargar_fixtures') ?>:', error);
                     alert('<?= __('deporte_padel.error_cargar_fixtures') ?>');
+                });
             });
         });
     </script>
@@ -816,7 +858,7 @@ $categoriasRows = $this->categoriasRows ?? [];
                 const categoriaUuid = $(this).data('categoria-uuid');
                 const fase = $(this).data('fase');
                 $.ajax({
-                    url: '<?= $this->url("ligas.fixture", ["deporte" => $deporte, "accion" => "ranking-grupos"]) ?>',
+                    url: '<?= $this->url("ligas.fixture.ranking-grupos", ["deporte" => $deporte]) ?>',
                     method: 'POST',
                     data: {
                         categoria_uuid: categoriaUuid,
@@ -955,7 +997,7 @@ $categoriasRows = $this->categoriasRows ?? [];
                 $('#partidoSelect').html('<option value=""><?= __('deporte_padel.seleccione_partido') ?></option>').prop('disabled', true);
                 $('#agregarPartidoBtn').prop('disabled', true);
                 $.ajax({
-                    url: '<?= $this->url("ligas.fixture", ["deporte" => $deporte, "accion" => "categorias"]) ?>',
+                    url: '<?= $this->url("ligas.fixture.categorias", ["deporte" => $deporte]) ?>',
                     method: 'POST',
                     data: { evento_id: eventoId, _token: '<?= csrf_token() ?>' },
                     success: function(response) {
@@ -977,7 +1019,7 @@ $categoriasRows = $this->categoriasRows ?? [];
                         return;
                     }
                     $.ajax({
-                        url: '<?= $this->url("ligas.fixture", ["deporte" => $deporte, "accion" => "agregar"]) ?>',
+                        url: '<?= $this->url("ligas.fixture.agregar", ["deporte" => $deporte]) ?>',
                         method: 'POST',
                         data: {
                             evento_id: eventoId,
@@ -1007,7 +1049,7 @@ $categoriasRows = $this->categoriasRows ?? [];
                 $('#agregarPartidoBtn').prop('disabled', true);
                 if (categoriaId) {
                     $.ajax({
-                        url: '<?= $this->url("ligas.fixture", ["deporte" => $deporte, "accion" => "partidos"]) ?>',
+                        url: '<?= $this->url("ligas.fixture.partidos", ["deporte" => $deporte]) ?>',
                         method: 'POST',
                         data: { categoria_id: categoriaId, _token: '<?= csrf_token() ?>' },
                         success: function(response) {
@@ -1049,7 +1091,7 @@ $categoriasRows = $this->categoriasRows ?? [];
                 const nuevoBloque = $(this).data('bloque');
                 const nuevaCancha = $(this).data('cancha');
                 $.ajax({
-                    url: '<?= $this->url("ligas.fixture", ["deporte" => $deporte, "accion" => "validar-movimiento"]) ?>',
+                    url: '<?= $this->url("ligas.fixture.validar-movimiento", ["deporte" => $deporte]) ?>',
                     method: 'POST',
                     data: {
                         evento_id: moverPartidoData.evento_id,
@@ -1080,7 +1122,7 @@ $categoriasRows = $this->categoriasRows ?? [];
             });
             function moverPartido(nuevaSedeId, nuevoBloque, nuevaCancha) {
                 $.ajax({
-                    url: '<?= $this->url("ligas.fixture", ["deporte" => $deporte, "accion" => "mover"]) ?>',
+                    url: '<?= $this->url("ligas.fixture.mover", ["deporte" => $deporte]) ?>',
                     method: 'POST',
                     data: {
                         evento_id: moverPartidoData.evento_id,
@@ -1115,7 +1157,7 @@ $categoriasRows = $this->categoriasRows ?? [];
                 const partidoIdx = $(this).data('partido-idx');
                 const horaInicio = new Date().toISOString();
                 $.ajax({
-                    url: '<?= $this->url("ligas.fixture", ["deporte" => $deporte, "accion" => "iniciar"]) ?>',
+                    url: '<?= $this->url("ligas.fixture.iniciar", ["deporte" => $deporte]) ?>',
                     method: 'POST',
                     data: {
                         evento_id: eventoId,
@@ -1162,8 +1204,9 @@ $('.registrar-resultado, .editar-resultado').click(function() {
     }
     $('#horaInicio').val('');
     $('#horaFin').val('');
+    let currentDueloResponse = null;
     $.ajax({
-        url: '<?= $this->url("ligas.fixture", ["deporte" => $deporte, "accion" => "duelo"]) ?>',
+        url: '<?= $this->url("ligas.fixture.duelo", ["deporte" => $deporte]) ?>',
         method: 'POST',
         data: {
             categoria_id: categoriaId,
@@ -1172,6 +1215,7 @@ $('.registrar-resultado, .editar-resultado').click(function() {
             _token: '<?= csrf_token() ?>'
         },
         success: function(response) {
+            currentDueloResponse = response;
             if (response.success) {
                 $('#parejaANombre').html(
                     response.parejaA_nombre ? response.parejaA_nombre.replace(/,/g, '<br/>') : ''
@@ -1241,13 +1285,13 @@ $('.registrar-resultado, .editar-resultado').click(function() {
             ganador: $('#ganadorSelect').val(),
             hora_inicio: $('#horaInicio').val(),
             hora_fin: $('#horaFin').val(),
-            wo: $('#woParejaA').hasClass('active') ? parseInt(response.parejaA) : ($('#woParejaB').hasClass('active') ? parseInt(response.parejaB) : null),
-            descalificado: $('#descalificarParejaA').hasClass('active') ? parseInt(response.parejaA) : ($('#descalificarParejaB').hasClass('active') ? parseInt(response.parejaB) : null),
+            wo: $('#woParejaA').hasClass('active') ? (currentDueloResponse?.parejaA ?? 1) : ($('#woParejaB').hasClass('active') ? (currentDueloResponse?.parejaB ?? 2) : null),
+            descalificado: $('#descalificarParejaA').hasClass('active') ? (currentDueloResponse?.parejaA ?? 1) : ($('#descalificarParejaB').hasClass('active') ? (currentDueloResponse?.parejaB ?? 2) : null),
             accion: accion,
             _token: '<?= csrf_token() ?>'
         };
         $.ajax({
-            url: '<?= $this->url("ligas.fixture", ["deporte" => $deporte, "accion" => "resultado"]) ?>',
+            url: '<?= $this->url("ligas.fixture.resultado", ["deporte" => $deporte]) ?>',
             method: 'POST',
             data: data,
             success: function(response) {
@@ -1271,9 +1315,9 @@ $('.registrar-resultado, .editar-resultado').click(function() {
     </script>
     <script>
         document.addEventListener('DOMContentLoaded', function () {
-            <?php if (!empty($sedes)): foreach ($sedes as $sede): ?>
-                const bloques_<?= $sede->id ?> = <?= json_encode(calcular_bloques($sede->fecha_inicio ?? null, $sede->fecha_cierre ?? null, $sede->evento->ajustes()->latest('created_at')->first()?->bloques_grupo ?? '01:00')) ?>;
-                const totalCanchas_<?= $sede->id ?> = <?= (int) (isset($sede->canchas) ? $sede->canchas->sum('cantidad') : 0) ?>;
+            <?php if (!empty($sedes)): foreach ($sedes as $sedeRaw): $sede = is_object($sedeRaw) ? $sedeRaw : (object) $sedeRaw; $sedeCanchasJs = is_array($sede->canchas ?? null) ? $sede->canchas : []; $sedeTotalCanchas = array_sum(array_map(fn($c) => (int) (is_array($c) ? ($c["cantidad"] ?? 0) : ($c->cantidad ?? 0)), $sedeCanchasJs)); ?>
+                const bloques_<?= $sede->id ?> = <?= json_encode(calcular_bloques($sede->fecha_inicio ?? null, $sede->fecha_cierre ?? null, $ultimoAjuste['bloques_grupo'] ?? '01:00')) ?>;
+                const totalCanchas_<?= $sede->id ?> = <?= (int) (isset($sede->canchas) ? $sedeTotalCanchas : 0) ?>;
                 document.querySelectorAll('.toggle-bloqueo[data-sede-id="<?= $sede->id ?>"]').forEach(button => {
                     button.addEventListener('click', function () {
                     		cargando();
@@ -1492,6 +1536,7 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                         .catch(error => console.error('<?= __('deporte_padel.error_solicitud') ?>:', error));
                     });
                 });
+            <?php endforeach; endif; ?>
 
             document.querySelectorAll('.programar-grupos').forEach(button => {
                 button.addEventListener('click', function () {
@@ -1510,11 +1555,12 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                         if (data.success) {
                             location.reload();
                         } else {
+                            cerrarCargando();
                             console.error('<?= __('deporte_padel.error_respuesta') ?>:', data.error);
                             alert(data.error);
                         }
                     })
-                    .catch(error => console.error('<?= __('deporte_padel.error_solicitud') ?>:', error));
+                    .catch(error => { cerrarCargando(); console.error('<?= __('deporte_padel.error_solicitud') ?>:', error); });
                 });
             });
             document.querySelectorAll('.programar-eliminatorias').forEach(button => {
@@ -1534,11 +1580,12 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                         if (data.success) {
                             location.reload();
                         } else {
+                            cerrarCargando();
                             console.error('<?= __('deporte_padel.error_respuesta') ?>:', data.error);
                             alert(data.error);
                         }
                     })
-                    .catch(error => console.error('<?= __('deporte_padel.error_solicitud') ?>:', error));
+                    .catch(error => { cerrarCargando(); console.error('<?= __('deporte_padel.error_solicitud') ?>:', error); });
                 });
             });
             document.querySelectorAll('.reset').forEach(button => {
@@ -1558,11 +1605,12 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                         if (data.success) {
                             location.reload();
                         } else {
+                            cerrarCargando();
                             console.error('<?= __('deporte_padel.error_respuesta') ?>:', data.error);
                             alert(data.error);
                         }
                     })
-                    .catch(error => console.error('<?= __('deporte_padel.error_solicitud') ?>:', error));
+                    .catch(error => { cerrarCargando(); console.error('<?= __('deporte_padel.error_solicitud') ?>:', error); });
                 });
             });
             document.querySelectorAll('.reset-total').forEach(button => {
@@ -1582,15 +1630,15 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                         if (data.success) {
                             location.reload();
                         } else {
+                            cerrarCargando();
                             console.error('<?= __('deporte_padel.error_respuesta') ?>:', data.error);
                             alert(data.error);
                         }
                     })
-                    .catch(error => console.error('<?= __('deporte_padel.error_solicitud') ?>:', error));
+                    .catch(error => { cerrarCargando(); console.error('<?= __('deporte_padel.error_solicitud') ?>:', error); });
                 });
             });
         });
     </script>
     <!-- Bloque de optimizarProgramacion comentado en versión actual -->
-<?php endforeach; endif; ?>
 

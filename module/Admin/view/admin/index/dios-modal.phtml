@@ -22,7 +22,7 @@ $basePathTrim = rtrim((string) $this->basePath(), '/');
 <div class="modal fade" id="modal-<?= (int)$usuario->id ?>" tabindex="100"
      aria-labelledby="modalLabel-<?= (int)$usuario->id ?>" aria-hidden="true">
     <form method="POST"
-          action="<?= $basePathTrim . '/' . str_replace('.', '/', $baseCL) . '/update/' . (int)$usuario->id ?>"
+          action="<?= $basePathTrim . '/' . ($baseCL === 'admin.ceo.admins' ? 'admin/ceo/administradores' : str_replace('.', '/', $baseCL)) . '/update/' . (int)$usuario->id ?>"
           enctype="multipart/form-data">
 
         <div class="modal-dialog modal-lg">

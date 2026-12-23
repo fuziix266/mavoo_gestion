@@ -7,6 +7,7 @@ const dateInputs = [
 ];
 
 dateInputs.forEach(selector => {
+    if (!document.querySelector(selector)) return;
     try {
         new Cleave(selector, {
             date: true,
@@ -28,6 +29,7 @@ const timeInputs = [
 ];
 
 timeInputs.forEach(selector => {
+    if (!document.querySelector(selector)) return;
     try {
         new Cleave(selector, {
             time: true,
@@ -53,6 +55,7 @@ const customInputs = [
 ];
 
 customInputs.forEach(({ selector, options }) => {
+    if (!document.querySelector(selector)) return;
     try {
         new Cleave(selector, options);
     } catch (err) {

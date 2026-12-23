@@ -61,7 +61,7 @@ $notificacionesEnviadas = $this->notificacionesEnviadas ?? [];
 															<select name="selector_evento" class="select-example form-select select-basic" onchange="if(this.value) window.location.href=this.value">
 															    <option value=""><?= $evento ? 'Evento seleccionado: ' . $evento['titulo'] : 'Seleccione evento' ?></option>
 															    <?php foreach($eventos as $ev): ?>
-															        <option value="<?= $this->url('ligas.ajustes', ['deporte' => $deporte, 'uuid' => $ev['uuid'] ?? '']) ?>"
+															        <option value="<?= $ev['uuid'] ? $this->url('ligas.ajustes.edit', ['deporte' => $deporte, 'uuid' => $ev['uuid']]) : $this->url('ligas.ajustes', ['deporte' => $deporte]) ?>"
 															            <?= $evento && $evento['id'] === $ev['id'] ? 'selected' : '' ?>>
 															            <?= $ev['titulo'] ?>
 															        </option>
@@ -100,10 +100,7 @@ if (empty($ultimaFecha) && !empty($notificacionesEnviadas)) {
             
 
         <div class="col-12">
-            <form action="<?= $this->url('ligas.notificaciones.obtener', ['deporte' => $deporte, 'uuid' => $evento['uuid'] ?? '']) ?>" method="POST">
-                
-                <button type="submit" class="btn btn-primary mb-3">Obtener Notificaciones</button>
-            </form>
+            <button type="button" id="obtenerNotificaciones" class="btn btn-primary mb-3">Obtener Notificaciones</button>
         </div>
 
         <!-- Tabla de Notificaciones Pendientes -->
@@ -125,51 +122,59 @@ if (empty($ultimaFecha) && !empty($notificacionesEnviadas)) {
                                     </tr>
                                 </thead>
                                 <tbody class="list" id="t-data-pendientes">
-                                    <?php foreach ($notificacionesPendientes as $notificacion): ?>
+                                    <?php foreach ($notificacionesPendientes as $notificacion):
+                                        $nArr = is_array($notificacion) ? $notificacion : (array) $notificacion;
+                                        $nUserName = $nArr['usuario_nombre'] ?? ($nArr['user']->name ?? 'Usuario');
+                                        $nPlantilla = $nArr['plantilla'] ?? 'nuevo';
+                                        $nEstado = $nArr['estado'] ?? '';
+                                        $nTipo = $nArr['tipo'] ?? '';
+                                        $nPartidos = is_string($nArr['partidos'] ?? null) ? (json_decode($nArr['partidos'], true) ?: []) : (array) ($nArr['partidos'] ?? []);
+                                    ?>
                                         <tr>
                                             <td>
                                                 <div class="d-flex justify-content-left align-items-center">
                                                     <div class="h-30 w-30 d-flex-center b-r-50 overflow-hidden me-2">
-                                                        <img src="https://srv1.cuack.org/assets/images/icons/language/logo4.png" alt="" class="img-fluid">
+                                                        <img src="<?= asset('assets/images/avatar/defecto.jpg') ?>" alt="" class="img-fluid">
                                                     </div>
                                                     <div>
-                                                        <h6 class="f-s-15 mb-0"><?= $notificacion->user->name ?></h6>
+                                                        <h6 class="f-s-15 mb-0"><?= $this->escapeHtml((string) $nUserName) ?></h6>
                                                     </div>
                                                 </div>
                                             </td>
                                             <td>
-                                                <?php if ($notificacion->plantilla === 'nuevo'): ?>
+                                                <?php if ($nPlantilla === 'nuevo'): ?>
+                                                    Notificación inicial del Fixture
                                                 <?php else: ?>
                                                     <?php
-                                                        $partidos = $notificacion->partidos;
-                                                        $notificacionAnterior = \Mavoo\Model\MavooDb::getAdapter()->query(
+                                                        $adapter = \Mavoot\Model\MavooDb::getAdapter();
+                                                        $notificacionAnterior = $adapter ? $adapter->query(
                                                             "SELECT * FROM mod_gestion_notificaciones
                                                               WHERE mod_evento_id = ? AND user_id = ? AND estado = 'notificado'
                                                               ORDER BY created_at DESC LIMIT 1",
-                                                            [$notificacion->mod_evento_id, $notificacion->user_id ?? null]
-                                                        )->current();
+                                                            [$nArr['mod_evento_id'] ?? null, $nArr['user_id'] ?? null]
+                                                        )->current() : null;
                                                         $mensaje = 'Se cambia la fecha';
                                                         if ($notificacionAnterior) {
-                                                            $partidosAntiguos = $notificacionAnterior->partidos;
-                                                            foreach ($partidos as $index => $partido) {
+                                                            $antArr = $notificacionAnterior instanceof \ArrayObject ? $notificacionAnterior->getArrayCopy() : (array) $notificacionAnterior;
+                                                            $partidosAntiguos = is_string($antArr['partidos'] ?? null) ? (json_decode($antArr['partidos'], true) ?: []) : (array) ($antArr['partidos'] ?? []);
+                                                            foreach ($nPartidos as $index => $partido) {
                                                                 $partidoAntiguo = $partidosAntiguos[$index] ?? null;
-                                                                if ($partidoAntiguo && $partido['fecha'] !== $partidoAntiguo['fecha']) {
+                                                                if ($partidoAntiguo && ($partido['fecha'] ?? null) !== ($partidoAntiguo['fecha'] ?? null)) {
                                                                     $mensaje = "Se cambia la fecha de {$partidoAntiguo['fecha']} a {$partido['fecha']} para el partido {$partido['partido_idx']}";
                                                                     break;
                                                                 }
                                                             }
                                                         }
                                                     ?>
-                                                    <?= $mensaje ?>
+                                                    <?= $this->escapeHtml($mensaje) ?>
                                                 <?php endif; ?>
                                             </td>
                                             <td>
-                                                <span class="badge text-light-warning fs-6"><?= $notificacion->estado ?></span>
+                                                <span class="badge text-light-warning fs-6"><?= $this->escapeHtml((string) $nEstado) ?></span>
                                             </td>
                                             <td>
-                                                <?php if ($notificacion->tipo === 'manual'): ?>
-                                                    <form action="<?= $this->url('ligas.notificaciones.enviar', ['deporte' => $deporte, 'uuid' => $evento['uuid'] ?? '']) ?>" method="POST">
-                                                        
+                                                <?php if ($nTipo === 'manual'): ?>
+                                                    <form class="form-notif-ajax" action="<?= $this->url('ligas.notificaciones.enviar-individual', ['deporte' => $deporte, 'uuid' => $nArr['uuid'] ?? ($evento['uuid'] ?? '')]) ?>" method="POST">
                                                         <button type="submit" class="btn btn-sm btn-success">Enviar Notificación</button>
                                                     </form>
                                                 <?php endif; ?>
@@ -180,7 +185,7 @@ if (empty($ultimaFecha) && !empty($notificacionesEnviadas)) {
                             </table>
                         </div>
                         <?php if (!empty($notificacionesPendientes) && count($notificacionesPendientes) > 0): ?>
-                            <form action="<?= $this->url('ligas.notificaciones.notificar-todos', ['deporte' => $deporte, 'uuid' => $evento['uuid'] ?? '']) ?>" method="POST" class="mt-3">
+                            <form class="form-notif-ajax mt-3" action="<?= $this->url('ligas.notificaciones.notificar-todos', ['deporte' => $deporte, 'uuid' => $evento['uuid'] ?? '']) ?>" method="POST">
                                 
                                 <button type="submit" class="btn btn-primary">Notificar todos</button>
                             </form>
@@ -209,48 +214,55 @@ if (empty($ultimaFecha) && !empty($notificacionesEnviadas)) {
                                     </tr>
                                 </thead>
                                 <tbody class="list" id="t-data-enviadas">
-                                    <?php foreach ($notificacionesEnviadas as $notificacion): ?>
+                                    <?php foreach ($notificacionesEnviadas as $notificacion):
+                                        $nArr = is_array($notificacion) ? $notificacion : (array) $notificacion;
+                                        $nUserName = $nArr['usuario_nombre'] ?? ($nArr['user']->name ?? 'Usuario');
+                                        $nPlantilla = $nArr['plantilla'] ?? 'nuevo';
+                                        $nEstado = $nArr['estado'] ?? '';
+                                        $nPartidos = is_string($nArr['partidos'] ?? null) ? (json_decode($nArr['partidos'], true) ?: []) : (array) ($nArr['partidos'] ?? []);
+                                    ?>
                                         <tr>
                                             <td>
                                                 <div class="d-flex justify-content-left align-items-center">
                                                     <div class="h-30 w-30 d-flex-center b-r-50 overflow-hidden me-2">
-                                                        <img src="https://srv1.cuack.org/assets/images/icons/language/logo4.png" alt="" class="img-fluid">
+                                                        <img src="<?= asset('assets/images/avatar/defecto.jpg') ?>" alt="" class="img-fluid">
                                                     </div>
                                                     <div>
-                                                        <h6 class="f-s-15 mb-0"><?= $notificacion->user->name ?></h6>
+                                                        <h6 class="f-s-15 mb-0"><?= $this->escapeHtml((string) $nUserName) ?></h6>
                                                     </div>
                                                 </div>
                                             </td>
                                             <td>
-                                                <?php if ($notificacion->plantilla === 'nuevo'): ?>
+                                                <?php if ($nPlantilla === 'nuevo'): ?>
                                                     Notificación inicial del Fixture
                                                 <?php else: ?>
                                                     <?php
-                                                        $partidos = $notificacion->partidos;
-                                                        $notificacionAnterior = \Mavoo\Model\MavooDb::getAdapter()->query(
+                                                        $adapter = \Mavoot\Model\MavooDb::getAdapter();
+                                                        $notificacionAnterior = $adapter ? $adapter->query(
                                                             "SELECT * FROM mod_gestion_notificaciones
                                                               WHERE mod_evento_id = ? AND user_id = ? AND estado = 'notificado'
                                                                 AND created_at < ?
                                                               ORDER BY created_at DESC LIMIT 1",
-                                                            [$notificacion->mod_evento_id, $notificacion->user_id ?? null, $notificacion->created_at ?? null]
-                                                        )->current();
+                                                            [$nArr['mod_evento_id'] ?? null, $nArr['user_id'] ?? null, $nArr['created_at'] ?? null]
+                                                        )->current() : null;
                                                         $mensaje = 'Se cambia la fecha';
                                                         if ($notificacionAnterior) {
-                                                            $partidosAntiguos = $notificacionAnterior->partidos;
-                                                            foreach ($partidos as $index => $partido) {
+                                                            $antArr = $notificacionAnterior instanceof \ArrayObject ? $notificacionAnterior->getArrayCopy() : (array) $notificacionAnterior;
+                                                            $partidosAntiguos = is_string($antArr['partidos'] ?? null) ? (json_decode($antArr['partidos'], true) ?: []) : (array) ($antArr['partidos'] ?? []);
+                                                            foreach ($nPartidos as $index => $partido) {
                                                                 $partidoAntiguo = $partidosAntiguos[$index] ?? null;
-                                                                if ($partidoAntiguo && $partido['fecha'] !== $partidoAntiguo['fecha']) {
+                                                                if ($partidoAntiguo && ($partido['fecha'] ?? null) !== ($partidoAntiguo['fecha'] ?? null)) {
                                                                     $mensaje = "Se cambia la fecha de {$partidoAntiguo['fecha']} a {$partido['fecha']} para el partido {$partido['partido_idx']}";
                                                                     break;
                                                                 }
                                                             }
                                                         }
                                                     ?>
-                                                    <?= $mensaje ?>
+                                                    <?= $this->escapeHtml($mensaje) ?>
                                                 <?php endif; ?>
                                             </td>
                                             <td>
-                                                <span class="badge text-light-success fs-6"><?= $notificacion->estado ?></span>
+                                                <span class="badge text-light-success fs-6"><?= $this->escapeHtml((string) $nEstado) ?></span>
                                             </td>
                                             <td></td>
                                         </tr>
@@ -270,25 +282,24 @@ if (empty($ultimaFecha) && !empty($notificacionesEnviadas)) {
 
 
 
-    <!-- apexcharts js-->
-    <?php $this->inlineScript()->appendFile($this->basePath('assets/vendor/jquery/jquery.min.js')); ?>
+    <!-- jQuery ya está cargado en layout.phtml -->
 
     <script>
         $(document).ready(function () {
             // Botón Obtener Notificaciones
             $('#obtenerNotificaciones').click(function () {
                 $.ajax({
-                    url: '<?= $this->url('ligas.notificaciones.obtener', ['deporte' => 'padel', 'uuid' => $evento['uuid'] ?? '']) ?>',
+                    url: '<?= $this->url('ligas.notificaciones.obtener', ['deporte' => $deporte, 'uuid' => $evento['uuid'] ?? '00000000-0000-0000-0000-000000000000']) ?>',
                     method: 'POST',
                     data: {
                         _token: '<?= csrf_token() ?>'
                     },
                     success: function (response) {
-                        if (response.success) {
-                            alert('Éxito: ' + response.message);
+                        if (response.ok || response.success) {
+                            alert('Éxito: ' + (response.message || 'Notificaciones generadas'));
                             location.reload();
                         } else {
-                            alert('Error: ' + response.message);
+                            alert('Error: ' + (response.error || response.message || 'No se pudo procesar'));
                         }
                     },
                     error: function () {
@@ -301,17 +312,17 @@ if (empty($ultimaFecha) && !empty($notificacionesEnviadas)) {
             $('.enviar-notificacion').click(function () {
                 const id = $(this).data('id');
                 $.ajax({
-                    url: '<?= $this->url("ligas.notificaciones", ["deporte" => "padel", "accion" => "enviar-individual", "uuid" => "UUID_PLACEHOLDER"]) ?>'.replace("UUID_PLACEHOLDER", id),
+                    url: '<?= $this->url("ligas.notificaciones.enviar-individual", ["deporte" => $deporte, "uuid" => "00000000-0000-0000-0000-000000000000"]) ?>'.replace("00000000-0000-0000-0000-000000000000", id),
                     method: 'POST',
                     data: {
                         _token: '<?= csrf_token() ?>'
                     },
                     success: function (response) {
-                        if (response.success) {
-                            alert('Éxito: ' + response.message);
+                        if (response.ok || response.success) {
+                            alert('Éxito: ' + (response.message || 'Notificación enviada'));
                             location.reload();
                         } else {
-                            alert('Error: ' + response.message);
+                            alert('Error: ' + (response.error || response.message || 'No se pudo enviar'));
                         }
                     },
                     error: function () {
@@ -320,20 +331,41 @@ if (empty($ultimaFecha) && !empty($notificacionesEnviadas)) {
                 });
             });
 
+            $('.form-notif-ajax').on('submit', function (e) {
+                e.preventDefault();
+                $.ajax({
+                    url: $(this).attr('action'),
+                    method: 'POST',
+                    data: $(this).serialize(),
+                    success: function (response) {
+                        if (response.ok || response.success) {
+                            location.reload();
+                        } else {
+                            if (typeof cerrarCargando === 'function') cerrarCargando();
+                            alert('Error: ' + (response.error || response.message || 'No se pudo procesar'));
+                        }
+                    },
+                    error: function () {
+                        if (typeof cerrarCargando === 'function') cerrarCargando();
+                        alert('Error: Ocurrió un error al procesar la solicitud');
+                    }
+                });
+            });
+
             // Botón Notificar Todos
             $('#notificarTodos').click(function () {
                 $.ajax({
-                    url: '<?= $this->url('ligas.notificaciones.notificar-todos', ['deporte' => 'padel', 'uuid' => $evento['uuid'] ?? '']) ?>',
+                    url: '<?= $this->url('ligas.notificaciones.notificar-todos', ['deporte' => $deporte, 'uuid' => $evento['uuid'] ?? '00000000-0000-0000-0000-000000000000']) ?>',
                     method: 'POST',
                     data: {
                         _token: '<?= csrf_token() ?>'
                     },
                     success: function (response) {
-                        if (response.success) {
-                            alert('Éxito: ' + response.message);
+                        if (response.ok || response.success) {
+                            alert('Éxito: ' + (response.message || 'Notificaciones enviadas'));
                             location.reload();
                         } else {
-                            alert('Error: ' + response.message);
+                            alert('Error: ' + (response.error || response.message || 'No se pudo procesar'));
                         }
                     },
                     error: function () {
@@ -343,4 +375,3 @@ if (empty($ultimaFecha) && !empty($notificacionesEnviadas)) {
             });
         });
     </script>
-</script>

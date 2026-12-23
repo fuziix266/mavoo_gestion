@@ -109,7 +109,7 @@ class LogsController extends AbstractActionController
         }
         try {
             $stmt = $this->db->getDriver()->getConnection()->getResource()->prepare(
-                'SELECT uuid, titulo, inscripcion, referencia_utc FROM mod_eventos WHERE deporte = ? ORDER BY referencia_utc DESC LIMIT 30'
+                'SELECT id, uuid, titulo, inscripcion, referencia_utc FROM mod_eventos WHERE deporte = ? ORDER BY referencia_utc DESC LIMIT 30'
             );
             $stmt->execute([$deporte]);
 

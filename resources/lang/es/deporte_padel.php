@@ -513,5 +513,9 @@ return [
     'wo_pareja_a' => 'WO Pareja A',
     'wo_pareja_b' => 'WO Pareja B',
     'sin_usuario' => 'Sin usuario',
+    'genero' => 'Género',
+    'jugar_partido' => 'Jugar partido',
+    'jugar_partido_tabla' => 'Jugar partido',
+    'jugar_fase_grupos' => 'Fase de grupos',
 ];
 ?>

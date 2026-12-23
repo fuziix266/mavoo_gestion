@@ -86,6 +86,19 @@ class NominasController extends AbstractActionController
                     $cat['nominas'] = $catNominas;
                 }
                 unset($cat);
+
+                $sedesRows = $this->dbQuery(
+                    'SELECT * FROM mod_gestion_sedes WHERE mod_evento_id = ? AND activo = 1 ORDER BY fecha_inicio ASC',
+                    [(int) $evento['id']]
+                );
+                foreach ($sedesRows as &$sRow) {
+                    $sRow['restricciones'] = $this->dbQuery(
+                        'SELECT * FROM mod_gestion_sedes_restricciones WHERE mod_gestion_sede_id = ? AND activo = 1 ORDER BY hora_inicio ASC',
+                        [(int) $sRow['id']]
+                    );
+                }
+                unset($sRow);
+                $evento['sedes'] = $sedesRows;
             }
         }
 
@@ -696,14 +709,26 @@ class NominasController extends AbstractActionController
     public function marcasListarAction(): JsonModel
     {
         $eventoUuid = $this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id');
-        $evRow = $this->dbQuery('SELECT id FROM mod_eventos WHERE uuid = ? LIMIT 1', [$eventoUuid]);
+        $evRow = $this->dbQuery('SELECT id, marcas_activas FROM mod_eventos WHERE uuid = ? LIMIT 1', [$eventoUuid]);
         $eventoId = (int) ($evRow[0]['id'] ?? 0);
         if (! $eventoId) {
-            return new JsonModel(['ok' => false, 'marcas' => []]);
+            return new JsonModel(['ok' => false, 'marcas' => [], 'marcas_activas' => []]);
         }
         $rows = $this->dbQuery('SELECT * FROM mod_gestion_marcas WHERE evento_id = ? ORDER BY id ASC', [$eventoId]);
+        $marcasActivas = json_decode((string) ($evRow[0]['marcas_activas'] ?? '[]'), true);
+        if (! is_array($marcasActivas)) {
+            $marcasActivas = [];
+        }
+        foreach ($rows as &$r) {
+            $decoded = is_string($r['marca'] ?? null) ? json_decode($r['marca'], true) : ($r['marca'] ?? []);
+            $r['marca'] = is_array($decoded) ? $decoded : [];
+            if (! empty($r['activo']) && ! in_array($r['uuid'], $marcasActivas, true)) {
+                $marcasActivas[] = $r['uuid'];
+            }
+        }
+        unset($r);
 
-        return new JsonModel(['ok' => true, 'marcas' => $rows]);
+        return new JsonModel(['ok' => true, 'marcas' => $rows, 'marcas_activas' => $marcasActivas]);
     }
 
     public function marcasGuardarAction(): JsonModel
@@ -912,7 +937,7 @@ class NominasController extends AbstractActionController
         }
 
         return $this->dbQuery(
-            'SELECT uuid, titulo, inscripcion, referencia_utc FROM mod_eventos WHERE deporte = ? ORDER BY referencia_utc DESC LIMIT 30',
+            'SELECT id, uuid, titulo, inscripcion, referencia_utc FROM mod_eventos WHERE deporte = ? ORDER BY referencia_utc DESC LIMIT 30',
             [$deporte]
         );
     }

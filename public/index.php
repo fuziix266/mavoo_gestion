@@ -10,6 +10,7 @@ use Laminas\Mvc\Application;
  * to the application root now.
  */
 chdir(dirname(__DIR__));
+date_default_timezone_set('America/Santiago');
 
 // Decline static file requests back to the PHP built-in webserver
 if (php_sapi_name() === 'cli-server') {

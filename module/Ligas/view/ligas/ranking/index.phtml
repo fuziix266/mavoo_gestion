@@ -72,7 +72,16 @@ $categorias = $this->categorias ?? [];
             <ul class="box-list mb-4">
                 <li class="b-s-4-primary">
                     <h5><?= __('deporte_padel.ranking') ?></h5>
-                    <h6><?= __('deporte_padel.ultima_modificacion') ?> <?= date('Y-m-d H:i:s') ?></h6>
+                    <?php
+                    $ultimaFecha = null;
+                    foreach ($rankings as $rItem) {
+                        $ts = is_array($rItem) ? ($rItem['updated_at'] ?? null) : ($rItem->updated_at ?? null);
+                        if ($ts && ($ultimaFecha === null || strtotime((string) $ts) > strtotime((string) $ultimaFecha))) {
+                            $ultimaFecha = $ts;
+                        }
+                    }
+                    ?>
+                    <h6><?= __('deporte_padel.ultima_modificacion') ?> <?= ha_pasado($ultimaFecha) ?></h6>
                 </li>
             </ul>
         </div>
@@ -81,9 +90,17 @@ $categorias = $this->categorias ?? [];
                 <div class="card-header" style="background: transparent; border: none; padding: 24px; position: relative;">
                     <?php
                     $ranking = null;
-                    if ($asociacion && $asociacion->ranking_uuid) {
-                    $ranking = $rankings->firstWhere('uuid', $asociacion->ranking_uuid);
+                    $asocRankingUuid = is_array($asociacion) ? ($asociacion['ranking_uuid'] ?? null) : (is_object($asociacion) ? ($asociacion->ranking_uuid ?? null) : null);
+                    if ($asocRankingUuid) {
+                        foreach ($rankings as $rItem) {
+                            $rUuid = is_array($rItem) ? ($rItem['uuid'] ?? null) : ($rItem->uuid ?? null);
+                            if ($rUuid === $asocRankingUuid) {
+                                $ranking = $rItem;
+                                break;
+                            }
+                        }
                     }
+                    $rankingNombre = is_array($ranking) ? ($ranking['nombre_ranking'] ?? '') : (is_object($ranking) ? ($ranking->nombre_ranking ?? '') : '');
                     ?>
                     <div style="position: absolute; top: -20px; right: -20px; width: 80px; height: 80px; background: rgba(255,255,255,0.1); border-radius: 50%; opacity: 0.3;"></div>
                     <div style="position: absolute; bottom: -30px; left: -30px; width: 100px; height: 100px; background: rgba(255,255,255,0.05); border-radius: 50%;"></div>
@@ -94,7 +111,7 @@ $categorias = $this->categorias ?? [];
                         </div>
                         <div>
                             <p style="margin: 0; color: rgba(255,255,255,0.8); font-size: 14px; font-weight: 500; text-transform: uppercase; letter-spacing: 1px;"><?= __('deporte_padel.ranking_asociado') ?></p>
-                            <h6 style="margin: 4px 0 0 0; color: white; font-size: 20px; font-weight: 700; text-shadow: 0 2px 4px rgba(0,0,0,0.2);"><?= $ranking->nombre_ranking ?></h6>
+                            <h6 style="margin: 4px 0 0 0; color: white; font-size: 20px; font-weight: 700; text-shadow: 0 2px 4px rgba(0,0,0,0.2);"><?= $this->escapeHtml((string) $rankingNombre) ?></h6>
                         </div>
                     </div>
                     <?php else: ?>
@@ -155,36 +172,42 @@ $categorias = $this->categorias ?? [];
                                 </tr>
                             </thead>
                             <tbody class="list" id="t-data-ranking">
-                                <?php foreach (\Mavoo\Model\MavooDb::getAdapter()->query("SELECT * FROM mod_ranking WHERE evento_id = ? ORDER BY puntos DESC", [$evento['id'] ?? null])->toArray() as $rank): ?>
-                                <tr data-uuid="<?= $rank->uuid ?>" data-categoria_manual="<?= $rank->categoria_manual ?>" data-puntos_manual="<?= $rank->puntos_manual ?>">
+                                <?php
+                                $adapterRank = \Mavoot\Model\MavooDb::getAdapter();
+                                $rankRows = $adapterRank ? $adapterRank->query("SELECT * FROM mod_rankings WHERE evento_id = ? ORDER BY puntos DESC", [$evento['id'] ?? null])->toArray() : [];
+                                foreach ($rankRows as $rank):
+                                    $rankArr = $rank instanceof \ArrayObject ? $rank->getArrayCopy() : (array) $rank;
+                                    $rankUser = user_find($rankArr['user_id'] ?? null);
+                                ?>
+                                <tr data-uuid="<?= $this->escapeHtmlAttr((string) ($rankArr['uuid'] ?? '')) ?>" data-categoria_manual="<?= $this->escapeHtmlAttr((string) ($rankArr['categoria_manual'] ?? '')) ?>" data-puntos_manual="<?= $this->escapeHtmlAttr((string) ($rankArr['puntos_manual'] ?? '')) ?>">
                                     <td>
                                         <div class="d-flex justify-content-left align-items-center">
                                             <div>
-                                                <h6 class="f-s-15 mb-0"><!--<?= $rank->user_id ?>--><?= user_find($rank->user_id)['name'] ?? 'N/A' ?></h6>
+                                                <h6 class="f-s-15 mb-0"><?= $this->escapeHtml((string) ($rankUser['name'] ?? 'N/A')) ?></h6>
                                             </div>
                                         </div>
                                     </td>
                                     <td>
                                         <?php
-                                        $catMod = \Mavoo\Model\MavooDb::getAdapter()->query(
+                                        $catMod = $adapterRank ? $adapterRank->query(
                                             "SELECT categoria FROM mod_gestion_categorias WHERE id = ?",
-                                            [$rank->categoria_id ?? null]
-                                        )->current();
+                                            [$rankArr['categoria_id'] ?? null]
+                                        )->current() : null;
                                         $categoriaUuid = $catMod['categoria'] ?? '';
                                         $categoria = mod_gestion_lookup('mod_gestion_categorias_listas', 'uuid', $categoriaUuid);
                                         ?>
-                                        <?= $categoria ? ($categoria->titulo . ' ' . $categoria->subtitulo) : 'N/A' ?>
+                                        <?= $categoria ? $this->escapeHtml(($categoria['titulo'] ?? '') . ' ' . ($categoria['subtitulo'] ?? '')) : 'N/A' ?>
                                     </td>
-                                    <td><?= $rank->fase ?? 'N/A' ?></td>
-                                    <td><?= $rank->resultado ?? 'N/A' ?></td>
-                                    <td><?= $rank->puntos ?? 'N/A' ?></td>
+                                    <td><?= $this->escapeHtml((string) ($rankArr['fase'] ?? 'N/A')) ?></td>
+                                    <td><?= $this->escapeHtml((string) ($rankArr['resultado'] ?? 'N/A')) ?></td>
+                                    <td><?= $this->escapeHtml((string) ($rankArr['puntos'] ?? 'N/A')) ?></td>
                                     <td>
                                         <?php
-                                        $categoria_manual = mod_gestion_lookup('mod_gestion_categorias_listas', 'id', $rank->categoria_manual ?? null);
+                                        $categoria_manual = !empty($rankArr['categoria_manual']) ? mod_gestion_lookup('mod_gestion_categorias_listas', 'id', $rankArr['categoria_manual']) : null;
                                         ?>
-                                        <?= $categoria_manual ? ($categoria_manual->titulo . ' ' . $categoria_manual->subtitulo) : 'N/A' ?>
+                                        <?= $categoria_manual ? $this->escapeHtml(($categoria_manual['titulo'] ?? '') . ' ' . ($categoria_manual['subtitulo'] ?? '')) : 'N/A' ?>
                                     </td>
-                                    <td><?= $rank->puntos_manual ?? 'N/A' ?></td>
+                                    <td><?= $this->escapeHtml((string) ($rankArr['puntos_manual'] ?? 'N/A')) ?></td>
                                     <td>
                                         <button class="btn btn-sm btn-success edit-manual-btn" data-bs-toggle="modal" data-bs-target="#editManualModal"><?= __('deporte_padel.editar') ?></button>
                                     </td>
@@ -231,37 +254,40 @@ $categorias = $this->categorias ?? [];
                                     </tr>
                                 </thead>
                                 <tbody class="list" id="t-data">
-                                    <?php foreach ($rankings as $ranking): ?>
-                                    <tr data-uuid="<?= $ranking->uuid ?>" data-nombre="<?= $ranking->nombre_ranking ?>" data-inscribirse="<?= $ranking->puntos_inscribirse ?>" data-jugar_partido="<?= $ranking->puntos_jugar_partido ?>" data-fase_grupos="<?= $ranking->puntos_fase_grupos ?>" data-32avos="<?= $ranking->puntos_32avos ?>" data-16avos="<?= $ranking->puntos_16avos ?>" data-8vos="<?= $ranking->puntos_8vos ?>" data-cuartos="<?= $ranking->puntos_cuartos ?>" data-semis="<?= $ranking->puntos_semis ?>" data-subcampeon="<?= $ranking->puntos_subcampeon ?>" data-ganador="<?= $ranking->puntos_ganador ?>">
-                                        <td><?= $ranking->nombre_ranking ?></td>
+                                    <?php foreach ($rankings as $rankingRaw):
+                                        $r = is_array($rankingRaw) ? $rankingRaw : (array) $rankingRaw;
+                                        $rUuid = (string) ($r['uuid'] ?? '');
+                                        $rNombre = (string) ($r['nombre_ranking'] ?? '');
+                                        $rToken = $r['url_token'] ?? null;
+                                    ?>
+                                    <tr data-uuid="<?= $this->escapeHtmlAttr($rUuid) ?>" data-nombre="<?= $this->escapeHtmlAttr($rNombre) ?>" data-inscribirse="<?= (int) ($r['puntos_inscribirse'] ?? 0) ?>" data-jugar_partido="<?= (int) ($r['puntos_jugar_partido'] ?? 0) ?>" data-fase_grupos="<?= (int) ($r['puntos_fase_grupos'] ?? 0) ?>" data-32avos="<?= (int) ($r['puntos_32avos'] ?? 0) ?>" data-16avos="<?= (int) ($r['puntos_16avos'] ?? 0) ?>" data-8vos="<?= (int) ($r['puntos_8vos'] ?? 0) ?>" data-cuartos="<?= (int) ($r['puntos_cuartos'] ?? 0) ?>" data-semis="<?= (int) ($r['puntos_semis'] ?? 0) ?>" data-subcampeon="<?= (int) ($r['puntos_subcampeon'] ?? 0) ?>" data-ganador="<?= (int) ($r['puntos_ganador'] ?? 0) ?>">
+                                        <td><?= $this->escapeHtml($rNombre) ?></td>
                                         <td>
                                             <ul class="list-unstyled mb-0">
-                                                <li><span class="badge bg-light text-dark"><?= __('deporte_padel.inscribirse') ?>: <?= $ranking->puntos_inscribirse ?></span></li>
-                                                <li><span class="badge bg-light text-dark"><?= __('deporte_padel.jugar_partido_tabla') ?>: <?= $ranking->puntos_jugar_partido ?></span></li>
-                                                <li><span class="badge bg-light text-dark"><?= __('deporte_padel.fase_grupos') ?>: <?= $ranking->puntos_fase_grupos ?></span></li>
-                                                <li><span class="badge bg-light text-dark"><?= __('deporte_padel.treintaidosavos') ?>: <?= $ranking->puntos_32avos ?></span></li>
-                                                <li><span class="badge bg-light text-dark"><?= __('deporte_padel.dieciseisavos') ?>: <?= $ranking->puntos_16avos ?></span></li>
-                                                <li><span class="badge bg-light text-dark"><?= __('deporte_padel.octavos') ?>: <?= $ranking->puntos_8vos ?></span></li>
-                                                <li><span class="badge bg-light text-dark"><?= __('deporte_padel.cuartos') ?>: <?= $ranking->puntos_cuartos ?></span></li>
-                                                <li><span class="badge bg-light text-dark"><?= __('deporte_padel.semis') ?>: <?= $ranking->puntos_semis ?></span></li>
-                                                <li><span class="badge bg-light text-dark"><?= __('deporte_padel.subcampeon') ?>: <?= $ranking->puntos_subcampeon ?></span></li>
-                                                <li><span class="badge bg-light text-dark"><?= __('deporte_padel.ganador') ?>: <?= $ranking->puntos_ganador ?></span></li>
+                                                <li><span class="badge bg-light text-dark"><?= __('deporte_padel.inscribirse') ?>: <?= (int) ($r['puntos_inscribirse'] ?? 0) ?></span></li>
+                                                <li><span class="badge bg-light text-dark"><?= __('deporte_padel.jugar_partido_tabla') ?>: <?= (int) ($r['puntos_jugar_partido'] ?? 0) ?></span></li>
+                                                <li><span class="badge bg-light text-dark"><?= __('deporte_padel.fase_grupos') ?>: <?= (int) ($r['puntos_fase_grupos'] ?? 0) ?></span></li>
+                                                <li><span class="badge bg-light text-dark"><?= __('deporte_padel.treintaidosavos') ?>: <?= (int) ($r['puntos_32avos'] ?? 0) ?></span></li>
+                                                <li><span class="badge bg-light text-dark"><?= __('deporte_padel.dieciseisavos') ?>: <?= (int) ($r['puntos_16avos'] ?? 0) ?></span></li>
+                                                <li><span class="badge bg-light text-dark"><?= __('deporte_padel.octavos') ?>: <?= (int) ($r['puntos_8vos'] ?? 0) ?></span></li>
+                                                <li><span class="badge bg-light text-dark"><?= __('deporte_padel.cuartos') ?>: <?= (int) ($r['puntos_cuartos'] ?? 0) ?></span></li>
+                                                <li><span class="badge bg-light text-dark"><?= __('deporte_padel.semis') ?>: <?= (int) ($r['puntos_semis'] ?? 0) ?></span></li>
+                                                <li><span class="badge bg-light text-dark"><?= __('deporte_padel.subcampeon') ?>: <?= (int) ($r['puntos_subcampeon'] ?? 0) ?></span></li>
+                                                <li><span class="badge bg-light text-dark"><?= __('deporte_padel.ganador') ?>: <?= (int) ($r['puntos_ganador'] ?? 0) ?></span></li>
                                             </ul>
                                         </td>
                                         <td>
-                                            <?php if ($ranking->url_token): ?>
-                                            <input type="text" value="https://info.mavoo.org/ranking/<?= $ranking->url_token ?>/" readonly class="form-control form-control-sm">
-                                            <button class="btn btn-sm btn-primary copy-url-btn mt-1" data-url="https://info.mavoo.org/ranking/<?= $ranking->url_token ?>/"><?= __('deporte_padel.copiar') ?></button>
+                                            <?php if ($rToken): ?>
+                                            <input type="text" value="https://info.mavoo.org/ranking/<?= $this->escapeHtmlAttr((string) $rToken) ?>/" readonly class="form-control form-control-sm">
+                                            <button class="btn btn-sm btn-primary copy-url-btn mt-1" data-url="https://info.mavoo.org/ranking/<?= $this->escapeHtmlAttr((string) $rToken) ?>/"><?= __('deporte_padel.copiar') ?></button>
                                             <?php else: ?>
                                             N/A
                                             <?php endif; ?>
                                         </td>
                                         <td>
                                             <button class="btn btn-sm btn-success edit-btn" data-bs-toggle="modal" data-bs-target="#rankingModal" data-mode="edit"><?= __('deporte_padel.editar') ?></button>
-                                            <form action="<?= $this->url('ligas.ranking.destroy', ['deporte' => $deporte, 'uuid' => ($evento['uuid'] ?? ''), 'id' => $ranking->uuid]) ?>" method="POST" style="display: inline;">
-                                                
-                                                
-                                                <button type="submit" class="btn btn-sm btn-danger btn-eliminar-ranking" data-nombre="<?= $ranking->nombre_ranking ?>"><?= __('deporte_padel.eliminar') ?></button>
+                                            <form action="<?= $this->url('ligas.ranking.destroy', ['deporte' => $deporte, 'uuid' => ($evento['uuid'] ?? ''), 'id' => $rUuid]) ?>" method="POST" style="display: inline;">
+                                                <button type="submit" class="btn btn-sm btn-danger btn-eliminar-ranking" data-nombre="<?= $this->escapeHtmlAttr($rNombre) ?>"><?= __('deporte_padel.eliminar') ?></button>
                                             </form>
                                         </td>
                                     </tr>
@@ -359,8 +385,10 @@ $categorias = $this->categorias ?? [];
                                 <label class="form-label"><?= __('deporte_padel.seleccionar_ranking') ?></label>
                                 <select class="form-control" name="ranking_uuid" required>
                                     <option value=""><?= __('deporte_padel.seleccione_un_ranking') ?></option>
-                                    <?php foreach ($rankings as $ranking): ?>
-                                    <option value="<?= $ranking->uuid ?>"><?= $ranking->nombre_ranking ?></option>
+                                    <?php foreach ($rankings as $rankingRaw):
+                                        $rOpt = is_array($rankingRaw) ? $rankingRaw : (array) $rankingRaw;
+                                    ?>
+                                    <option value="<?= $this->escapeHtmlAttr((string) ($rOpt['uuid'] ?? '')) ?>"><?= $this->escapeHtml((string) ($rOpt['nombre_ranking'] ?? '')) ?></option>
                                     <?php endforeach; ?>
                                 </select>
                             </div>
@@ -405,9 +433,11 @@ $categorias = $this->categorias ?? [];
                                 <label class="form-label"><?= __('deporte_padel.categoria_manual') ?></label>
                                 <select class="form-control" name="categoria_manual">
                                     <option value=""><?= __('deporte_padel.seleccione_categoria') ?></option>
-                                    <?php foreach ($categorias as $cate): ?>
-                                    <option value="<?= $cate->id ?>" <?= old('categoria_manual') == $cate->id ? 'selected' : '' ?>>
-                                        <?= $cate->titulo . ' ' . $cate->subtitulo ?>
+                                    <?php foreach ($categorias as $cateRaw):
+                                        $cate = is_array($cateRaw) ? $cateRaw : (array) $cateRaw;
+                                    ?>
+                                    <option value="<?= $this->escapeHtmlAttr((string) ($cate['id'] ?? '')) ?>" <?= old('categoria_manual') == ($cate['id'] ?? '') ? 'selected' : '' ?>>
+                                        <?= $this->escapeHtml(($cate['titulo'] ?? '') . ' ' . ($cate['subtitulo'] ?? '')) ?>
                                     </option>
                                     <?php endforeach; ?>
                                 </select>
@@ -462,6 +492,42 @@ const RANKING_EDIT_URL = <?= json_encode($baseRankingEdit) ?>;
             });
         });
     }
+    function submitRankingAjax(form) {
+        if (typeof cargando === 'function') cargando();
+        fetch(form.action, {
+            method: 'POST',
+            body: new FormData(form),
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.ok || data.success) {
+                location.reload();
+            } else {
+                if (typeof cerrarCargando === 'function') cerrarCargando();
+                alert(data.error || data.message || '<?= __('deporte_padel.error_procesar_solicitud') ?>');
+            }
+        })
+        .catch(err => {
+            if (typeof cerrarCargando === 'function') cerrarCargando();
+            console.error(err);
+            alert('<?= __('deporte_padel.error_procesar_solicitud') ?>');
+        });
+    }
+    const rankingFormEl = document.getElementById('rankingForm');
+    if (rankingFormEl) {
+        rankingFormEl.addEventListener('submit', function(e) {
+            e.preventDefault();
+            submitRankingAjax(this);
+        });
+    }
+    const editManualFormEl = document.getElementById('editManualForm');
+    if (editManualFormEl) {
+        editManualFormEl.addEventListener('submit', function(e) {
+            e.preventDefault();
+            submitRankingAjax(this);
+        });
+    }
     document.querySelectorAll('.btn-eliminar-ranking').forEach(button => {
         button.addEventListener('click', function(e) {
             e.preventDefault();
@@ -469,7 +535,7 @@ const RANKING_EDIT_URL = <?= json_encode($baseRankingEdit) ?>;
             const nombre = this.getAttribute('data-nombre');
             let message = "<?= __('deporte_padel.confirm_eliminar_ranking') ?>";
             if (confirm(message.replace(':nombre', nombre))) {
-                form.submit();
+                submitRankingAjax(form);
             }
         });
     });
@@ -478,8 +544,7 @@ const RANKING_EDIT_URL = <?= json_encode($baseRankingEdit) ?>;
             e.preventDefault();
             const form = this.closest('form');
             if (confirm("<?= __('deporte_padel.confirm_aplicar_ranking') ?>")) {
-                cargando();
-                form.submit();
+                submitRankingAjax(form);
             }
         });
     });
@@ -488,8 +553,7 @@ const RANKING_EDIT_URL = <?= json_encode($baseRankingEdit) ?>;
             e.preventDefault();
             const form = this.closest('form');
             if (confirm("<?= __('deporte_padel.confirm_desasociar_ranking') ?>")) {
-                cargando();
-                form.submit();
+                submitRankingAjax(form);
             }
         });
     });
@@ -498,8 +562,7 @@ const RANKING_EDIT_URL = <?= json_encode($baseRankingEdit) ?>;
         asociarRankingForm.addEventListener('submit', function(e) {
             e.preventDefault();
             if (confirm("<?= __('deporte_padel.confirm_asociar_ranking') ?>")) {
-                cargando();
-                this.submit();
+                submitRankingAjax(this);
             }
         });
     }

@@ -79,12 +79,11 @@ $paises = $this->paises;
                         <div class="list-table-header d-flex justify-content-sm-between mb-3">
                             <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#exampleModal"><?= __('deporte_padel.agregar_dia') ?></button>
                             <div class="modal fade" id="exampleModal" tabindex="-1" aria-labelledby="exampleModalLabel" aria-hidden="true">
-                                <form id="form-agregar-dia" method="POST" action="<?= $evento ? $this->url('ligas.sedes.agregar-dia', ['deporte' => $deporte, 'uuid' => $evento['uuid']]) : '#' ?>">
-                                    
-                                    <div class="modal-dialog">
-                                        <div class="modal-content">
+                                <div class="modal-dialog">
+                                    <div class="modal-content">
+                                        <form id="form-agregar-dia" method="POST" action="<?= $evento ? $this->url('ligas.sedes.agregar-dia', ['deporte' => $deporte, 'uuid' => $evento['uuid']]) : '#' ?>">
                                             <div class="modal-header">
-                                                <h1 class="modal-title fs-5"><?= __('deporte_padel.agregar_dia') ?></h1>
+                                                <h1 class="modal-title fs-5" id="exampleModalLabel"><?= __('deporte_padel.agregar_dia') ?></h1>
                                                 <button type="button" class="btn-close m-0" data-bs-dismiss="modal" aria-label="<?= __('deporte_padel.cerrar') ?>"></button>
                                             </div>
                                             <div class="modal-body">
@@ -101,9 +100,9 @@ $paises = $this->paises;
                                                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><?= __('deporte_padel.cerrar') ?></button>
                                                 <button type="submit" class="btn btn-primary"><?= __('deporte_padel.agregar') ?></button>
                                             </div>
-                                        </div>
+                                        </form>
                                     </div>
-                                </form>
+                                </div>
                             </div>
                             <form class="app-form app-icon-form" action="#">
                                 <div class="position-relative">
@@ -120,36 +119,49 @@ $paises = $this->paises;
                                         <th style="width: 20%;" class="sort" data-sort="date" scope="col"><?= __('deporte_padel.cierre') ?></th>
                                         <th style="width: 30%;" class="sort" data-sort="contact" scope="col"><?= __('deporte_padel.canchas_sede') ?></th>
                                         <th style="width: 10%;" class="sort" data-sort="status" scope="col"><?= __('deporte_padel.total_canchas') ?></th>
-                                        <th style="width: 15%;" class="sort" data-sort="action pattes="col"><?= __('deporte_padel.restricciones') ?></th>
+                                        <th style="width: 15%;" class="sort" data-sort="action" scope="col"><?= __('deporte_padel.restricciones') ?></th>
                                         <th style="width: 5%;" class="sort" data-sort="action" scope="col"></th>
                                     </tr>
                                 </thead>
                                 <tbody class="list" id="t-data">
-                                    <?php foreach($sedes as $sede): ?>
+                                    <?php foreach($sedes as $sede):
+                                        $s = is_array($sede) ? $sede : (array) $sede;
+                                        $sId = $s['id'] ?? '';
+                                        $sUuid = $s['uuid'] ?? '';
+                                        $sInicio = $s['fecha_inicio'] ?? '';
+                                        $sCierre = $s['fecha_cierre'] ?? '';
+                                        $sCanchas = is_array($s['canchas'] ?? null) ? $s['canchas'] : [];
+                                        $sRestr = is_array($s['restricciones'] ?? null) ? $s['restricciones'] : [];
+                                        $totalCanchas = array_sum(array_map(fn($c) => (int) (is_array($c) ? ($c['cantidad'] ?? 0) : ($c->cantidad ?? 0)), $sCanchas));
+                                        $fmtFecha = static fn($v) => $v ? date('d - m - Y H:i', strtotime((string) $v)) : '';
+                                    ?>
                                         <tr>
-                                            <td><span class="badge text-light-success fs-7"><?= \Carbon\Carbon::parse($sede->fecha_inicio)->format('d - m - Y H:i') ?></span></td>
-                                            <td><span class="badge text-light-success fs-7"><?= \Carbon\Carbon::parse($sede->fecha_cierre)->format('d - m - Y H:i') ?></span></td>
+                                            <td><span class="badge text-light-success fs-7"><?= $fmtFecha($sInicio) ?></span></td>
+                                            <td><span class="badge text-light-success fs-7"><?= $fmtFecha($sCierre) ?></span></td>
                                             <td>
-                                                <?php foreach($sede->canchas as $cancha): ?>
-                                                    <form method="POST" action="<?= $this->url('ligas.sedes.desactivar-cancha', ['deporte' => $deporte, 'id' => $cancha->uuid]) ?>" style="display:inline;">
-                                                        
-                                                        <button type="submit" class="btn btn-light-danger btn-xs" onclick="return confirm('<?= __('deporte_padel.confirmar_eliminar_sede') ?>')">
+                                                <?php foreach($sCanchas as $cancha):
+                                                    $c = is_array($cancha) ? $cancha : (array) $cancha;
+                                                    $cUuid = $c['uuid'] ?? '';
+                                                    $cCant = (int) ($c['cantidad'] ?? 0);
+                                                    $cNombre = $c['sede_nombre'] ?? (is_object($c['sedeLista'] ?? null) ? ($c['sedeLista']->nombre ?? '') : ($c['sedeLista']['nombre'] ?? 'Sede'));
+                                                ?>
+                                                    <form class="form-sedes-ajax" method="POST" action="<?= $this->url('ligas.sedes.desactivar-cancha', ['deporte' => $deporte, 'uuid' => $cUuid]) ?>" style="display:inline;" data-confirm="<?= $this->escapeHtmlAttr(__('deporte_padel.confirmar_eliminar_sede')) ?>">
+                                                        <button type="submit" class="btn btn-light-danger btn-xs">
                                                             <i class="ti ti-trash text-danger"></i>
                                                         </button>
                                                     </form>
-                                                    <span class="badge text-light-success fs-7 mb-2">(<?= $cancha->cantidad ?>) <?= $cancha->sedeLista->nombre ?></span><br/>
+                                                    <span class="badge text-light-success fs-7 mb-2">(<?= $cCant ?>) <?= $this->escapeHtml((string) $cNombre) ?></span><br/>
                                                 <?php endforeach; ?>
-                                                <button type="button" class="btn btn-light-success icon-btn b-r-5 fs-7" data-bs-toggle="modal" data-bs-target="#modalAgregarCancha<?= $sede->id ?>">
+                                                <button type="button" class="btn btn-light-success icon-btn b-r-5 fs-7" data-bs-toggle="modal" data-bs-target="#modalAgregarCancha<?= $sId ?>">
                                                     <i class="ti ti-plus text-success"></i>
                                                 </button>
-                                                <div class="modal fade" id="modalAgregarCancha<?= $sede->id ?>" tabindex="-1" aria-labelledby="modalAgregarCanchaLabel" aria-hidden="true">
-                                                    <form method="POST" action="<?= $this->url('ligas.sedes.agregar-cancha', ['deporte' => $deporte]) ?>">
-                                                        
-                                                        <input type="hidden" name="mod_gestion_sede_id" value="<?= $sede->id ?>">
-                                                        <div class="modal-dialog">
-                                                            <div class="modal-content">
+                                                <div class="modal fade" id="modalAgregarCancha<?= $sId ?>" tabindex="-1" aria-labelledby="modalAgregarCanchaLabel<?= $sId ?>" aria-hidden="true">
+                                                    <div class="modal-dialog">
+                                                        <div class="modal-content">
+                                                            <form class="form-sedes-ajax" method="POST" action="<?= $this->url('ligas.sedes.agregar-cancha', ['deporte' => $deporte]) ?>">
+                                                                <input type="hidden" name="mod_gestion_sede_id" value="<?= $sId ?>">
                                                                 <div class="modal-header">
-                                                                    <h1 class="modal-title fs-5"><?= __('deporte_padel.agregar_cancha') ?></h1>
+                                                                    <h1 class="modal-title fs-5" id="modalAgregarCanchaLabel<?= $sId ?>"><?= __('deporte_padel.agregar_cancha') ?></h1>
                                                                     <button type="button" class="btn-close m-0" data-bs-dismiss="modal" aria-label="<?= __('deporte_padel.cerrar') ?>"></button>
                                                                 </div>
                                                                 <div class="modal-body">
@@ -157,8 +169,10 @@ $paises = $this->paises;
                                                                         <label for="sede_lista_uuid" class="form-label"><?= __('deporte_padel.sede_disponible') ?>:</label>
                                                                         <select name="sede_lista_uuid" class="form-select" required>
                                                                             <option value=""><?= __('deporte_padel.seleccionar_sede') ?></option>
-                                                                            <?php foreach($sedesLista as $opcion): ?>
-                                                                                <option value="<?= $opcion->uuid ?>"><?= $opcion->nombre ?></option>
+                                                                            <?php foreach($sedesLista as $opcion):
+                                                                                $op = is_array($opcion) ? $opcion : (array) $opcion;
+                                                                            ?>
+                                                                                <option value="<?= $this->escapeHtmlAttr((string) ($op['uuid'] ?? '')) ?>"><?= $this->escapeHtml((string) ($op['nombre'] ?? '')) ?></option>
                                                                             <?php endforeach; ?>
                                                                         </select>
                                                                     </div>
@@ -171,35 +185,37 @@ $paises = $this->paises;
                                                                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><?= __('deporte_padel.cerrar') ?></button>
                                                                     <button type="submit" class="btn btn-success"><?= __('deporte_padel.agregar') ?></button>
                                                                 </div>
-                                                            </div>
+                                                            </form>
                                                         </div>
-                                                    </form>
+                                                    </div>
                                                 </div>
                                             </td>
-                                            <td><span class="badge text-light-success fs-6"><?= $sede->canchas->sum('cantidad') ?></span></td>
+                                            <td><span class="badge text-light-success fs-6"><?= $totalCanchas ?></span></td>
                                             <td>
-                                                <button class="btn edit-item-btn btn-sm btn-success" data-bs-toggle="modal" data-bs-target="#modalHabilitar<?= $sede->id ?>"><?= __('deporte_padel.habilitar') ?> (<?= $sede->restricciones->count() ?>)</button>
-                                                <div class="modal fade" id="modalHabilitar<?= $sede->id ?>" tabindex="-1" aria-labelledby="modalHabilitarLabel" aria-hidden="true">
-                                                    <form method="POST" action="<?= $this->url('ligas.sedes.agregar-restricciones', ['deporte' => $deporte]) ?>">
-                                                        
-                                                        <input type="hidden" name="mod_gestion_sede_id" value="<?= $sede->id ?>">
-                                                        <div class="modal-dialog">
-                                                            <div class="modal-content">
+                                                <button class="btn edit-item-btn btn-sm btn-success" data-bs-toggle="modal" data-bs-target="#modalHabilitar<?= $sId ?>"><?= __('deporte_padel.habilitar') ?> (<?= count($sRestr) ?>)</button>
+                                                <div class="modal fade" id="modalHabilitar<?= $sId ?>" tabindex="-1" aria-labelledby="modalHabilitarLabel<?= $sId ?>" aria-hidden="true">
+                                                    <div class="modal-dialog">
+                                                        <div class="modal-content">
+                                                            <form class="form-sedes-ajax" method="POST" action="<?= $this->url('ligas.sedes.agregar-restricciones', ['deporte' => $deporte]) ?>">
+                                                                <input type="hidden" name="mod_gestion_sede_id" value="<?= $sId ?>">
                                                                 <div class="modal-header">
-                                                                    <h1 class="modal-title fs-5"><?= __('deporte_padel.habilitar_horarios') ?></h1>
+                                                                    <h1 class="modal-title fs-5" id="modalHabilitarLabel<?= $sId ?>"><?= __('deporte_padel.habilitar_horarios') ?></h1>
                                                                     <button type="button" class="btn-close m-0" data-bs-dismiss="modal" aria-label="<?= __('deporte_padel.cerrar') ?>"></button>
                                                                 </div>
                                                                 <div class="modal-body">
                                                                     <?php
-                                                                        $bloquesGrupo = calcular_bloques_grupo($evento,$sede);
-                                                                        $bloques = calcular_bloques($sede->fecha_inicio, $sede->fecha_cierre, $bloquesGrupo);
-                                                                        $restriccionesActivas = $sede->restricciones->pluck('hora_inicio')->map(fn($h) => \Carbon\Carbon::parse($h)->format('Y-m-d H:i:s'))->toArray();
+                                                                        $bloquesGrupo = function_exists('calcular_bloques_grupo') ? calcular_bloques_grupo($evento, $s) : '01:00';
+                                                                        $bloques = calcular_bloques($sInicio, $sCierre, $bloquesGrupo);
+                                                                        $restriccionesActivas = array_map(
+                                                                            static fn($r) => date('Y-m-d H:i', strtotime((string) (is_array($r) ? ($r['hora_inicio'] ?? '') : ($r->hora_inicio ?? '')))),
+                                                                            $sRestr
+                                                                        );
                                                                     ?>
-                                                                    <?php foreach($bloques as $bloque): ?>
-                                                                        <?php $checked = in_array($bloque, $restriccionesActivas); ?>
+                                                                    <?php foreach($bloques as $bIdx => $bloque): ?>
+                                                                        <?php $checked = in_array($bloque, $restriccionesActivas, true); ?>
                                                                         <div class="form-check mb-2">
-                                                                            <input class="form-check-input" type="checkbox" name="hora_inicio[]" value="<?= $bloque ?>" id="hora_<?= $loop->index ?>" <?php if($checked): ?> checked <?php endif; ?>>
-                                                                            <label class="form-check-label" for="hora_<?= $loop->index ?>"><?= \Carbon\Carbon::parse($bloque)->format('d/m/Y H:i') ?></label>
+                                                                            <input class="form-check-input" type="checkbox" name="hora_inicio[]" value="<?= $this->escapeHtmlAttr($bloque) ?>" id="hora_<?= $sId ?>_<?= $bIdx ?>" <?= $checked ? 'checked' : '' ?>>
+                                                                            <label class="form-check-label" for="hora_<?= $sId ?>_<?= $bIdx ?>"><?= date('d/m/Y H:i', strtotime($bloque)) ?></label>
                                                                         </div>
                                                                     <?php endforeach; ?>
                                                                 </div>
@@ -207,15 +223,14 @@ $paises = $this->paises;
                                                                     <button type="submit" class="btn btn-success"><?= __('deporte_padel.guardar') ?></button>
                                                                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><?= __('deporte_padel.cerrar') ?></button>
                                                                 </div>
-                                                            </div>
+                                                            </form>
                                                         </div>
-                                                    </form>
+                                                    </div>
                                                 </div>
                                             </td>
                                             <td>
-                                                <form method="POST" action="<?= $this->url('ligas.sedes.desactivar', ['deporte' => $deporte, 'id' => $sede->uuid]) ?>" style="display:inline;">
-                                                    
-                                                    <button type="submit" class="btn btn-light-danger icon-btn b-r-4" onclick="return confirm('<?= __('deporte_padel.confirmar_eliminar_bloque') ?>')">
+                                                <form class="form-sedes-ajax" method="POST" action="<?= $this->url('ligas.sedes.desactivar', ['deporte' => $deporte, 'uuid' => $sUuid]) ?>" style="display:inline;" data-confirm="<?= $this->escapeHtmlAttr(__('deporte_padel.confirmar_eliminar_bloque')) ?>">
+                                                    <button type="submit" class="btn btn-light-danger icon-btn b-r-4">
                                                         <i class="ti ti-trash text-danger"></i>
                                                     </button>
                                                 </form>
@@ -272,12 +287,11 @@ $paises = $this->paises;
                             </form>
                         </div>
                         <div class="modal fade" id="modalAgregarSedeLista" tabindex="-1" aria-labelledby="modalAgregarSedeListaLabel" aria-hidden="true">
-                            <form id="form-agregar-sede-lista" method="POST" action="<?= $evento ? $this->url('ligas.sedes.store-sede-lista', ['deporte' => $deporte, 'uuid' => $evento['uuid']]) : '#' ?>">
-                                
-                                <div class="modal-dialog">
-                                    <div class="modal-content">
+                            <div class="modal-dialog">
+                                <div class="modal-content">
+                                    <form id="form-agregar-sede-lista" method="POST" action="<?= $evento ? $this->url('ligas.sedes.store-sede-lista', ['deporte' => $deporte, 'uuid' => $evento['uuid']]) : '#' ?>">
                                         <div class="modal-header">
-                                            <h1 class="modal-title fs-5"><?= __('deporte_padel.agregar_sede_lista') ?></h1>
+                                            <h1 class="modal-title fs-5" id="modalAgregarSedeListaLabel"><?= __('deporte_padel.agregar_sede_lista') ?></h1>
                                             <button type="button" class="btn-close m-0" data-bs-dismiss="modal" aria-label="<?= __('deporte_padel.cerrar') ?>"></button>
                                         </div>
                                         <div class="modal-body">
@@ -294,8 +308,8 @@ $paises = $this->paises;
                                             <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><?= __('deporte_padel.cerrar') ?></button>
                                             <button type="submit" class="btn btn-primary"><?= __('deporte_padel.agregar') ?></button>
                                         </div>
-                                    </div>
-                                </form>
+                                    </form>
+                                </div>
                             </div>
                         </div>
                         <div class="overflow-auto app-scroll">
@@ -308,39 +322,43 @@ $paises = $this->paises;
                                     </tr>
                                 </thead>
                                 <tbody class="list" id="t-sedes-lista">
-                                    <?php foreach($sedesLista as $sedeLista): ?>
+                                    <?php foreach($sedesLista as $sedeListaRaw):
+                                        $sl = is_array($sedeListaRaw) ? $sedeListaRaw : (array) $sedeListaRaw;
+                                        $slUuid = (string) ($sl['uuid'] ?? '');
+                                        $slNombre = (string) ($sl['nombre'] ?? '');
+                                        $slDir = (string) ($sl['direccion'] ?? '');
+                                    ?>
                                         <tr>
-                                            <td><?= $sedeLista->nombre ?></td>
-                                            <td><?= $sedeLista->direccion ?></td>
+                                            <td><?= $this->escapeHtml($slNombre) ?></td>
+                                            <td><?= $this->escapeHtml($slDir) ?></td>
                                             <td>
-                                                <button type="button" class="btn btn-light-success icon-btn b-r-5 fs-7" data-bs-toggle="modal" data-bs-target="#modalEditarSedeLista<?= $sedeLista->uuid ?>">
+                                                <button type="button" class="btn btn-light-success icon-btn b-r-5 fs-7" data-bs-toggle="modal" data-bs-target="#modalEditarSedeLista<?= $this->escapeHtmlAttr($slUuid) ?>">
                                                     <i class="ti ti-pencil text-success"></i>
                                                 </button>
-                                                <div class="modal fade" id="modalEditarSedeLista<?= $sedeLista->uuid ?>" tabindex="-1" aria-labelledby="modalEditarSedeListaLabel" aria-hidden="true">
-                                                    <form id="form-editar-sede-lista-<?= $sedeLista->uuid ?>" method="POST" action="<?= $evento ? $this->url('ligas.sedes.update-sede-lista', ['deporte' => $deporte, 'uuid' => $evento['uuid'], 'id' => $sedeLista->uuid]) : '#' ?>">
-                                                        
-                                                        <div class="modal-dialog">
-                                                            <div class="modal-content">
+                                                <div class="modal fade" id="modalEditarSedeLista<?= $this->escapeHtmlAttr($slUuid) ?>" tabindex="-1" aria-labelledby="modalEditarSedeListaLabel<?= $this->escapeHtmlAttr($slUuid) ?>" aria-hidden="true">
+                                                    <div class="modal-dialog">
+                                                        <div class="modal-content">
+                                                            <form id="form-editar-sede-lista-<?= $this->escapeHtmlAttr($slUuid) ?>" method="POST" action="<?= ($evento && $slUuid !== '') ? $this->url('ligas.sedes.update-sede-lista', ['deporte' => $deporte, 'uuid' => $evento['uuid'], 'id' => $slUuid]) : '#' ?>">
                                                                 <div class="modal-header">
-                                                                    <h1 class="modal-title fs-5"><?= __('deporte_padel.editar_sede_lista') ?></h1>
+                                                                    <h1 class="modal-title fs-5" id="modalEditarSedeListaLabel<?= $this->escapeHtmlAttr($slUuid) ?>"><?= __('deporte_padel.editar_sede_lista') ?></h1>
                                                                     <button type="button" class="btn-close m-0" data-bs-dismiss="modal" aria-label="<?= __('deporte_padel.cerrar') ?>"></button>
                                                                 </div>
                                                                 <div class="modal-body">
                                                                     <div class="mb-3">
-                                                                        <label for="nombre_<?= $sedeLista->uuid ?>" class="form-label"><?= __('deporte_padel.nombre_sede') ?>:</label>
-                                                                        <input type="text" class="form-control" name="nombre" id="nombre_<?= $sedeLista->uuid ?>" required>
+                                                                        <label for="nombre_<?= $this->escapeHtmlAttr($slUuid) ?>" class="form-label"><?= __('deporte_padel.nombre_sede') ?>:</label>
+                                                                        <input type="text" class="form-control" name="nombre" id="nombre_<?= $this->escapeHtmlAttr($slUuid) ?>" value="<?= $this->escapeHtmlAttr($slNombre) ?>" required>
                                                                     </div>
                                                                     <div class="mb-3">
-                                                                        <label for="direccion_<?= $sedeLista->uuid ?>" class="form-label"><?= __('deporte_padel.direccion_sede') ?>:</label>
-                                                                        <input type="text" class="form-control" name="direccion" id="direccion_<?= $sedeLista->uuid ?>" required>
+                                                                        <label for="direccion_<?= $this->escapeHtmlAttr($slUuid) ?>" class="form-label"><?= __('deporte_padel.direccion_sede') ?>:</label>
+                                                                        <input type="text" class="form-control" name="direccion" id="direccion_<?= $this->escapeHtmlAttr($slUuid) ?>" value="<?= $this->escapeHtmlAttr($slDir) ?>" required>
                                                                     </div>
                                                                 </div>
                                                                 <div class="modal-footer">
                                                                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><?= __('deporte_padel.cerrar') ?></button>
                                                                     <button type="submit" class="btn btn-success"><?= __('deporte_padel.guardar') ?></button>
                                                                 </div>
-                                                            </div>
-                                                        </form>
+                                                            </form>
+                                                        </div>
                                                     </div>
                                                 </div>
                                             </td>
@@ -375,9 +393,8 @@ document.addEventListener('DOMContentLoaded', function() {
             const sedeUuid = this.getAttribute('data-bs-target').replace('#modalEditarSedeLista', '');
             const form = document.querySelector(`#form-editar-sede-lista-${sedeUuid}`);
 
-            // 👇 Generamos una plantilla con marcador de posición
-            const routeTemplate = '<?= $this->url("ligas.sedes", ["deporte" => $deporte, "accion" => "get-sede-lista", "id" => "SEDE_UUID_PLACEHOLDER"]) ?>';
-            const url = routeTemplate.replace('SEDE_UUID_PLACEHOLDER', sedeUuid);
+            const routeTemplate = '<?= $this->url("ligas.sedes.get-sede-lista", ["deporte" => $deporte, "uuid" => "00000000-0000-0000-0000-000000000000"]) ?>';
+            const url = routeTemplate.replace('00000000-0000-0000-0000-000000000000', sedeUuid);
 
             fetch(url, {
                 headers: { 'Accept': 'application/json' }
@@ -391,19 +408,33 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     });
 
-    document.querySelectorAll('#form-agregar-dia, [id^="form-agregar-sede-lista"], [id^="form-editar-sede-lista"]').forEach(form => {
+    document.querySelectorAll('#form-agregar-dia, [id^="form-agregar-sede-lista"], [id^="form-editar-sede-lista"], .form-sedes-ajax').forEach(form => {
         form.addEventListener('submit', function(e) {
             e.preventDefault();
+            const confirmMsg = this.getAttribute('data-confirm');
+            if (confirmMsg && !confirm(confirmMsg)) {
+                return;
+            }
+            if (typeof cargando === 'function') cargando();
             fetch(this.action, {
-                method: this.method,
+                method: this.method || 'POST',
                 body: new FormData(this),
-                headers: { 'Accept': 'application/json' }
+                headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
             })
-            .then(response => {
-                if (response.ok) location.reload();
-                else throw new Error('Error en la solicitud');
+            .then(response => response.json())
+            .then(data => {
+                if (data.ok === false) {
+                    if (typeof cerrarCargando === 'function') cerrarCargando();
+                    alert(data.error || data.message || 'Error al procesar la solicitud');
+                } else {
+                    location.reload();
+                }
             })
-            .catch(error => console.error('Error:', error));
+            .catch(error => {
+                if (typeof cerrarCargando === 'function') cerrarCargando();
+                console.error('Error:', error);
+                alert('Error en la solicitud');
+            });
         });
     });
 });

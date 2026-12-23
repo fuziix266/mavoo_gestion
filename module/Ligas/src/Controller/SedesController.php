@@ -68,6 +68,21 @@ class SedesController extends AbstractActionController
                 unset($sedeRow);
                 $sedes = $sedesRows;
 
+                $ajRow = $this->dbQuery('SELECT bloques_grupo FROM mod_gestion_ajustes WHERE evento_id = ? ORDER BY id DESC LIMIT 1', [(int) $evento['id']]);
+                $bloquesGrupo = $ajRow[0]['bloques_grupo'] ?? '01:00';
+                foreach ($sedesRows as $sRow) {
+                    $canchasTot = array_sum(array_map(fn ($c) => (int) ($c['cantidad'] ?? 0), $sRow['canchas'] ?? []));
+                    $bloquesList = function_exists('calcular_bloques') ? calcular_bloques($sRow['fecha_inicio'] ?? '', $sRow['fecha_cierre'] ?? '', $bloquesGrupo ?: '01:00') : [];
+                    $total_bloques += count($bloquesList) * $canchasTot;
+                }
+                $catsRows = $this->dbQuery('SELECT partidos FROM mod_gestion_categorias WHERE mod_evento_id = ? AND activo = 1', [(int) $evento['id']]);
+                foreach ($catsRows as $cRow) {
+                    $pArr = json_decode((string) ($cRow['partidos'] ?? '[]'), true);
+                    if (is_array($pArr)) {
+                        $total_requerido += count($pArr);
+                    }
+                }
+
                 $sedesLista = $this->dbQuery(
                     'SELECT * FROM mod_gestion_sedes_listas
                       WHERE deporte = ?
@@ -93,8 +108,8 @@ class SedesController extends AbstractActionController
             'ultimoAjuste' => null,
             'paises' => [],
             'menuEV' => $menuEV,
-            'total_bloques' => 0,
-            'total_requerido' => 0,
+            'total_bloques' => $total_bloques,
+            'total_requerido' => $total_requerido,
         ]);
     }
 
@@ -307,7 +322,7 @@ class SedesController extends AbstractActionController
         }
         try {
             $rows = $this->dbQuery(
-                'SELECT e.uuid, e.titulo, e.inscripcion, e.referencia_utc
+                'SELECT e.id, e.uuid, e.titulo, e.inscripcion, e.referencia_utc
                  FROM mod_eventos e
                  WHERE e.deporte = ?
                  ORDER BY e.referencia_utc DESC LIMIT 30',

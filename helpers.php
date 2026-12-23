@@ -3,7 +3,7 @@
 declare(strict_types=1);
 use Laminas\Db\Adapter\AdapterInterface;
 use Laminas\View\Helper\Url;
-use Mavoo\Model\MavooDb;
+use Mavoot\Model\MavooDb;
 
 if (! function_exists('asset')) {
     function asset(string $path): string
@@ -275,6 +275,9 @@ if (! function_exists('user_lookup')) {
                 return null;
             }
             $row = $db->query("SELECT * FROM users WHERE {$column} = ? LIMIT 1", [$value])->current();
+            if ($row instanceof \ArrayObject) {
+                $row = $row->getArrayCopy();
+            }
 
             return is_array($row) ? $row : null;
         } catch (Throwable $e) {
@@ -292,6 +295,9 @@ if (! function_exists('user_find')) {
                 return null;
             }
             $row = $db->query('SELECT * FROM users WHERE id = ? OR uuid = ? LIMIT 1', [$id, $id])->current();
+            if ($row instanceof \ArrayObject) {
+                $row = $row->getArrayCopy();
+            }
 
             return is_array($row) ? $row : null;
         } catch (Throwable $e) {
@@ -329,6 +335,9 @@ if (! function_exists('mod_gestion_lookup')) {
                 return null;
             }
             $row = $db->query("SELECT * FROM {$table} WHERE {$column} = ? LIMIT 1", [$value])->current();
+            if ($row instanceof \ArrayObject) {
+                $row = $row->getArrayCopy();
+            }
 
             return is_array($row) ? $row : null;
         } catch (Throwable $e) {
@@ -363,7 +372,7 @@ if (! function_exists('mod_nomina_count_for_uuid')) {
                 return 0;
             }
             $row = $db->query(
-                'SELECT COUNT(*) AS c FROM mod_gestion_nominas WHERE JSON_CONTAINS(usuarios_uuids, JSON_QUOTE(?))',
+                'SELECT COUNT(DISTINCT mod_gestion_nomina_uuid) AS c FROM mod_gestion_nominas_detalles WHERE user_uuid = ? AND activo = 1',
                 [$uuid]
             )->current();
 

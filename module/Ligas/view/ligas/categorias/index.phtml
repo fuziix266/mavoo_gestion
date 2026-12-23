@@ -88,46 +88,46 @@ $categorias = $this->categorias ?? [];
                             </button>
                             <div class="modal fade" id="modalAgregarCategoria" tabindex="-1" aria-labelledby="modalAgregarCategoriaLabel" aria-hidden="true">
                                 <?php if($evento): ?>
-                                <form method="POST" action="<?= $this->url('ligas.categorias.nuevacat', ['deporte' => $deporte, 'uuid' => $evento['uuid']]) ?>">
                                     <div class="modal-dialog">
                                         <div class="modal-content">
-                                            <div class="modal-header">
-                                                <h5 class="modal-title"><?= __('deporte_padel.agregar_categoria') ?></h5>
-                                                <button type="button" class="btn-close m-0" data-bs-dismiss="modal" aria-label="<?= __('deporte_padel.cancelar') ?>"></button>
-                                            </div>
-                                            <div class="modal-body">
-                                                <div class="mb-3">
-                                                    <label class="form-label"><?= __('deporte_padel.seleccione_categoria') ?></label>
-                                                    <select name="categoria" class="form-select" required>
-                                                        <?php foreach($categoriasOrdenadas ?? [] as $catBase): ?>
-                                                            <option value="<?= $catBase['uuid'] ?>"
-                                                                    <?php if(in_array($catBase['uuid'], $usadas ?? [])): ?> disabled <?php endif; ?>>
-                                                                <?= $catBase['titulo'] ?> - <?= $catBase['subtitulo'] ?>
-                                                                <?php if(in_array($catBase['uuid'], $usadas ?? [])): ?> (Ya asignada) <?php endif; ?>
-                                                            </option>
-                                                        <?php endforeach; ?>
-                                                    </select>
+                                            <form id="formAgregarCategoria" class="form-categorias-ajax" method="POST" action="<?= $this->url('ligas.categorias.nuevacat', ['deporte' => $deporte, 'uuid' => $evento['uuid']]) ?>">
+                                                <div class="modal-header">
+                                                    <h5 class="modal-title" id="modalAgregarCategoriaLabel"><?= __('deporte_padel.agregar_categoria') ?></h5>
+                                                    <button type="button" class="btn-close m-0" data-bs-dismiss="modal" aria-label="<?= __('deporte_padel.cancelar') ?>"></button>
                                                 </div>
-                                                <div class="mb-3">
-                                                    <label class="form-label"><?= __('deporte_padel.color') ?></label>
-                                                    <input type="color" name="color" class="form-control" value="<?= colorHexAleatorio() ?>">
+                                                <div class="modal-body">
+                                                    <div class="mb-3">
+                                                        <label class="form-label"><?= __('deporte_padel.seleccione_categoria') ?></label>
+                                                        <select name="categoria" class="form-select" required>
+                                                            <?php foreach($categoriasOrdenadas ?? [] as $catBase): ?>
+                                                                <option value="<?= $catBase['uuid'] ?>"
+                                                                        <?php if(in_array($catBase['uuid'], $usadas ?? [])): ?> disabled <?php endif; ?>>
+                                                                    <?= $catBase['titulo'] ?> - <?= $catBase['subtitulo'] ?>
+                                                                    <?php if(in_array($catBase['uuid'], $usadas ?? [])): ?> (Ya asignada) <?php endif; ?>
+                                                                </option>
+                                                            <?php endforeach; ?>
+                                                        </select>
+                                                    </div>
+                                                    <div class="mb-3">
+                                                        <label class="form-label"><?= __('deporte_padel.color') ?></label>
+                                                        <input type="color" name="color" class="form-control" value="<?= colorHexAleatorio() ?>">
+                                                    </div>
+                                                    <div class="mb-3">
+                                                        <label class="form-label"><?= __('deporte_padel.limite_participantes') ?></label>
+                                                        <input type="number" name="limite" class="form-control" min="0" value="0" required>
+                                                    </div>
+                                                    <div class="mb-3">
+                                                        <label class="form-label"><?= __('deporte_padel.a_considerar') ?></label>
+                                                        <input type="number" name="a_considerar" class="form-control" min="3" value="3" required>
+                                                    </div>
                                                 </div>
-                                                <div class="mb-3">
-                                                    <label class="form-label"><?= __('deporte_padel.limite_participantes') ?></label>
-                                                    <input type="number" name="limite" class="form-control" min="0" value="0" required>
+                                                <div class="modal-footer">
+                                                    <button type="submit" class="btn btn-primary"><?= __('deporte_padel.guardar') ?></button>
+                                                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><?= __('deporte_padel.cancelar') ?></button>
                                                 </div>
-                                                <div class="mb-3">
-                                                    <label class="form-label"><?= __('deporte_padel.a_considerar') ?></label>
-                                                    <input type="number" name="a_considerar" class="form-control" min="3" value="3" required>
-                                                </div>
-                                            </div>
-                                            <div class="modal-footer">
-                                                <button type="submit" class="btn btn-primary"><?= __('deporte_padel.guardar') ?></button>
-                                                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><?= __('deporte_padel.cancelar') ?></button>
-                                            </div>
+                                            </form>
                                         </div>
                                     </div>
-                                </form>
                                 <?php endif; ?>
                             </div>
                             <form class="app-form app-icon-form" action="#">
@@ -215,9 +215,9 @@ $categorias = $this->categorias ?? [];
                             </table>
                         </div>
                         <div class="modal fade" id="modalEditarCategoria" tabindex="-1" aria-labelledby="modalEditarCategoriaLabel" aria-hidden="true">
-                            <form method="POST" action="" id="formEditarCategoria">
-                                <div class="modal-dialog">
-                                    <div class="modal-content">
+                            <div class="modal-dialog">
+                                <div class="modal-content">
+                                    <form method="POST" action="" id="formEditarCategoria" class="form-categorias-ajax">
                                         <div class="modal-header">
                                             <h5 class="modal-title"><?= __('deporte_padel.editar_categoria') ?></h5>
                                             <button type="button" class="btn-close m-0" data-bs-dismiss="modal" aria-label="<?= __('deporte_padel.cancelar') ?>"></button>
@@ -237,14 +237,14 @@ $categorias = $this->categorias ?? [];
                                             <button type="submit" class="btn btn-primary"><?= __('deporte_padel.guardar_cambios') ?></button>
                                             <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><?= __('deporte_padel.cancelar') ?></button>
                                         </div>
-                                    </div>
+                                    </form>
                                 </div>
-                            </form>
+                            </div>
                         </div>
                         <div class="modal fade" id="modalEstructura" tabindex="-1" aria-labelledby="modalEstructuraLabel" aria-hidden="true">
-                            <form method="POST" action="" id="formEstructura">
-                                <div class="modal-dialog modal-lg">
-                                    <div class="modal-content">
+                            <div class="modal-dialog modal-lg">
+                                <div class="modal-content">
+                                    <form method="POST" action="" id="formEstructura" class="form-categorias-ajax">
                                         <div class="modal-header">
                                             <h5 class="modal-title"><?= __('deporte_padel.seleccionar_estructura') ?></h5>
                                             <button type="button" class="btn-close m-0" data-bs-dismiss="modal" aria-label="<?= __('deporte_padel.cancelar') ?>"></button>
@@ -267,9 +267,9 @@ $categorias = $this->categorias ?? [];
                                             <button type="submit" class="btn btn-primary"><?= __('deporte_padel.guardar') ?></button>
                                             <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><?= __('deporte_padel.cancelar') ?></button>
                                         </div>
-                                    </div>
+                                    </form>
                                 </div>
-                            </form>
+                            </div>
                         </div>
                         <div class="modal fade" id="modalReglas" tabindex="-1">
                             <div class="modal-dialog modal-lg">
@@ -409,6 +409,32 @@ $categorias = $this->categorias ?? [];
 const URL_ELIMINAR = "<?= $this->url('ligas.categorias.eliminar-categoria', ['deporte' => $deporte ?? 'padel', 'uuid' => 'UUID_PLACEHOLDER']) ?>";
 
 document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.form-categorias-ajax').forEach(form => {
+        form.addEventListener('submit', function (e) {
+            e.preventDefault();
+            if (typeof cargando === 'function') cargando();
+            fetch(this.action, {
+                method: this.method || 'POST',
+                body: new FormData(this),
+                headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+            })
+            .then(res => res.json())
+            .then(data => {
+                if (data.ok || data.success) {
+                    location.reload();
+                } else {
+                    if (typeof cerrarCargando === 'function') cerrarCargando();
+                    alert(data.error || data.message || '<?= __('deporte_padel.error_procesar_solicitud') ?>');
+                }
+            })
+            .catch(err => {
+                if (typeof cerrarCargando === 'function') cerrarCargando();
+                console.error('Error:', err);
+                alert('<?= __('deporte_padel.error_procesar_solicitud') ?>');
+            });
+        });
+    });
+
     document.querySelectorAll('.btn-eliminar-categoria[data-categoria-uuid]').forEach(boton => {
         boton.addEventListener('click', function () {
             const uuid = this.getAttribute('data-categoria-uuid');

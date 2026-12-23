@@ -7,6 +7,7 @@
 extract($this->vars()->getArrayCopy());
 ?>
 
+<?php $this->headLink()->appendStylesheet($this->basePath('assets/vendor/select/select2.min.css')); ?>
 <?php $this->headLink()->appendStylesheet($this->basePath('assets/vendor/datatable/jquery.dataTables.min.css')); ?>
 
 <div class="container-fluid">

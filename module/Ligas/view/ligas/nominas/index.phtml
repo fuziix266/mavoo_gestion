@@ -151,13 +151,16 @@ $nominas = $this->nominas ?? [];
 				                <input type="hidden" name="mod_gestion_categoria_uuid" id="campoCategoriaUuid">
 				                <input type="hidden" name="nomina_uuid" id="campoNominaUuid">
 				                <div class="modal-header">
-				                    <h5 class="modal-title" id="modalInscribirUsuariosLabel"><?= ($evento['modalidad'] ?? '') === 'Dobles' ? __('deporte_padel.inscribir_jugadores') : __('deporte_padel.inscribir_jugador') ?></h5>
+				                    <?php $modalidadEv = $ultimoAjuste['modalidad'] ?? ($evento['modalidad'] ?? ($deporte === 'padel' ? 'Dobles' : 'Singles')); ?>
+				                    <h5 class="modal-title" id="modalInscribirUsuariosLabel"><?= $modalidadEv === 'Dobles' ? __('deporte_padel.inscribir_jugadores') : __('deporte_padel.inscribir_jugador') ?></h5>
 				                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
 				                </div>
 				                <div class="modal-body">
-				                    <?php for ($i = 1; $i <= (($evento['modalidad'] ?? 'Singles') === 'Dobles' ? 2 : 1); $i++): ?>
-				                        <label for="usuario_id_<?= $i ?>">Usuario <?= $i ?></label>
-				                        <select id="usuario_id_<?= $i ?>" name="usuarios_uuids[]" class="select2-ajax form-select mb-3"></select>
+				                    <?php for ($i = 1; $i <= ($modalidadEv === 'Dobles' ? 2 : 1); $i++): ?>
+				                        <div class="mb-3">
+				                            <label for="usuario_id_<?= $i ?>" class="form-label">Usuario <?= $i ?></label>
+				                            <select id="usuario_id_<?= $i ?>" name="usuarios_uuids[]" class="select2-ajax form-select"></select>
+				                        </div>
 				                    <?php endfor; ?>
 				                </div>
 				                <div class="modal-footer">
@@ -168,45 +171,52 @@ $nominas = $this->nominas ?? [];
 				        </div>
 				    </div>
 				</div>
-        <?php foreach ($categorias as $categoria): ?>
+        <?php foreach ($categorias as $categoriaRaw):
+            $categoria = is_array($categoriaRaw) ? $categoriaRaw : (array) $categoriaRaw;
+            $catUuid = (string) ($categoria['uuid'] ?? '');
+            $catNominas = is_array($categoria['nominas'] ?? null) ? $categoria['nominas'] : [];
+            $catIcono = $categoria['icono'] ?? ($categoria['categoriaLista']->icono ?? '');
+            $catTitulo = $categoria['titulo'] ?? ($categoria['categoriaLista']->titulo ?? '');
+            $catSubtitulo = $categoria['subtitulo'] ?? ($categoria['categoriaLista']->subtitulo ?? '');
+        ?>
             <div class="col-xxl-12">
                 <div class="card">
                     <div class="card-body">
                         <div class="d-flex justify-content-left align-items-center">
-                            <div class="h-30 w-30 d-flex-center b-r-50 overflow-hidden me-2"><?= $categoria->categoriaLista->icono ?></div>
+                            <div class="h-30 w-30 d-flex-center b-r-50 overflow-hidden me-2"><?= $catIcono ?></div>
                             <div>
-                                <h6 class="f-s-15 mb-0"><?= $categoria->categoriaLista->titulo ?></h6>
-                                <p class="text-secondary f-s-13 mb-0"><?= $categoria->categoriaLista->subtitulo ?></p>
+                                <h6 class="f-s-15 mb-0"><?= $this->escapeHtml((string) $catTitulo) ?></h6>
+                                <p class="text-secondary f-s-13 mb-0"><?= $this->escapeHtml((string) $catSubtitulo) ?></p>
                             </div>
                             <div style="display: flex; flex-direction: column; justify-content: center; border-left: 1px solid #ccc; padding-left: 10px; margin-left: 30px;">
                                 <div style="padding-left: 15px; padding-right: 15px;"><i class="ti ti-info-circle f-s-18 me-2 text-info"></i> Inscritos</div>
-                                <div style="border-top: 1px solid #ccc; margin-top: 5px; padding-top: 5px; text-align: center;"><strong><?= $categoria->inscritos ?></strong></div>
+                                <div style="border-top: 1px solid #ccc; margin-top: 5px; padding-top: 5px; text-align: center;"><strong><?= (int) ($categoria['inscritos'] ?? 0) ?></strong></div>
                             </div>
                             <div style="display: flex; flex-direction: column; justify-content: center; border-left: 1px solid #ccc; padding-left: 10px; margin-left: 10px;">
                                 <div style="padding-left: 15px; padding-right: 15px;"><i class="ti ti-info-circle f-s-18 me-2 text-info"></i> Límite</div>
-                                <div style="border-top: 1px solid #ccc; margin-top: 5px; padding-top: 5px; text-align: center;"><strong><?= $categoria->limite ?></strong></div>
+                                <div style="border-top: 1px solid #ccc; margin-top: 5px; padding-top: 5px; text-align: center;"><strong><?= (int) ($categoria['limite'] ?? 0) ?></strong></div>
                             </div>
                             <div style="display: flex; flex-direction: column; justify-content: center; border-left: 1px solid #ccc; padding-left: 10px; margin-left: 10px;">
                                 <div style="padding-left: 15px; padding-right: 15px;"><i class="ti ti-info-circle f-s-18 me-2 text-info"></i> A Considerar</div>
-                                <div style="border-top: 1px solid #ccc; margin-top: 5px; padding-top: 5px; text-align: center;"><strong><?= $categoria->a_considerar ?></strong></div>
+                                <div style="border-top: 1px solid #ccc; margin-top: 5px; padding-top: 5px; text-align: center;"><strong><?= (int) ($categoria['a_considerar'] ?? 0) ?></strong></div>
                             </div>
                             <div style="display: flex; flex-direction: column; justify-content: center; padding-left: 10px; margin-left: 30px;">
-                                <button class="btn m-1 btn-outline-info btn-inscribir" data-categoria-uuid="<?= $categoria->uuid ?>" data-bs-toggle="modal" data-bs-target="#modalInscribirUsuarios">
+                                <button class="btn m-1 btn-outline-info btn-inscribir" data-categoria-uuid="<?= $this->escapeHtmlAttr($catUuid) ?>" data-bs-toggle="modal" data-bs-target="#modalInscribirUsuarios">
                                     <i class="ti ti-plus"></i> <span><?= __('deporte_padel.inscribir_jugador') ?></span>
                                 </button>
                             </div>
                             <div style="display: flex; flex-direction: column; justify-content: center; padding-left: 10px; margin-left: 10px;">
-                                <button class="btn m-1 btn-outline-info btn-ordenar-ranking" data-categoria-uuid="<?= $categoria->uuid ?>">
+                                <button class="btn m-1 btn-outline-info btn-ordenar-ranking" data-categoria-uuid="<?= $this->escapeHtmlAttr($catUuid) ?>">
                                     <i class="ti ti-sort-descending"></i> <span><?= __('deporte_padel.ordenar_ranking') ?></span>
                                 </button>
                             </div>
                             <div style="display: flex; flex-direction: column; justify-content: center; padding-left: 10px; margin-left: 10px;">
-                                <button class="btn m-1 btn-outline-info btn-ordenar-random" data-categoria-uuid="<?= $categoria->uuid ?>">
+                                <button class="btn m-1 btn-outline-info btn-ordenar-random" data-categoria-uuid="<?= $this->escapeHtmlAttr($catUuid) ?>">
                                     <i class="ti ti-arrows-random"></i> <span><?= __('deporte_padel.ordenar_aleatorio') ?></span>
                                 </button>
                             </div>
                             <div style="display: flex; flex-direction: column; justify-content: center; padding-left: 10px; margin-left: 10px;">
-                                <button class="btn btn-outline-success btn-exportar-excel" onclick="window.location.href='<?= $this->url('ligas.nominas.exportar-excel', ['deporte' => $deporte, 'categoria_uuid' => $categoria->uuid]) ?>'">
+                                <button class="btn btn-outline-success btn-exportar-excel" onclick="window.location.href='<?= $this->url('ligas.nominas.exportar-excel', ['deporte' => $deporte, 'categoria_uuid' => $catUuid]) ?>'">
                                     <i class="ti ti-download"></i>
                                 </button>
                             </div>
@@ -217,7 +227,7 @@ $nominas = $this->nominas ?? [];
                     <div class="card">
                         <div class="card-body p-0">
                             <div class="table-responsive">
-                                <?php if (!empty($categoria['nominas'])): ?>
+                                <?php if (!empty($catNominas)): ?>
                                     <table class="table table-bottom-border table-hover align-middle mb-0">
                                         <thead>
                                             <tr>
@@ -231,7 +241,7 @@ $nominas = $this->nominas ?? [];
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            <?= $this->partial('sistema.mod.padel.gestion.partials.nomina_tabla', ['nomina' => $categoria->nominas]) ?>
+                                            <?= $this->partial('ligas/partials/nomina_tabla', ['nomina' => $catNominas, 'categoria' => $categoria, 'evento' => $evento, 'deporte' => $deporte]) ?>
                                         </tbody>
                                     </table>
                                 <?php else: ?>
@@ -642,23 +652,30 @@ function cargarMarcas() {
         .then(response => response.json())
         .then(data => {
             const tbody = document.getElementById('marcas-data');
+            const opcionesTbody = document.getElementById('opciones-avanzadas-data');
+            if (!tbody || !opcionesTbody) return;
             tbody.innerHTML = '';
-            data.marcas.forEach(marca => {
-                const isActive = Array.isArray(data.marcas_activas) ? data.marcas_activas.includes(marca.uuid) : Object.values(data.marcas_activas).includes(marca.uuid);
-                // Limpiar espacios en opciones
-                const opcionesLimpias = marca.marca.opciones.map(op => op.trim());
+            opcionesTbody.innerHTML = '';
+            const marcasList = Array.isArray(data.marcas) ? data.marcas : [];
+            const marcasActivas = Array.isArray(data.marcas_activas) ? data.marcas_activas : (data.marcas_activas ? Object.values(data.marcas_activas) : []);
+            marcasList.forEach(marca => {
+                const mObj = (typeof marca.marca === 'string') ? (function(){ try { return JSON.parse(marca.marca); } catch(e){ return {}; } })() : (marca.marca || {});
+                const isActive = marcasActivas.includes(marca.uuid) || !!marca.activo;
+                const opcionesArr = Array.isArray(mObj.opciones) ? mObj.opciones : [];
+                const opcionesLimpias = opcionesArr.map(op => String(op).trim());
+                const tituloMarca = mObj.Titulo || mObj.titulo || mObj.nombre || 'Marca';
                 const marcaData = {
                     uuid: marca.uuid,
-                    titulo: marca.marca.Titulo,
+                    titulo: tituloMarca,
                     opciones: opcionesLimpias,
-                    estilo: marca.marca.estilo,
-                    elegido: marca.marca.elegido ?? null,
+                    estilo: mObj.estilo || [],
+                    elegido: mObj.elegido ?? null,
                     formulario: marca.formulario,
                     obligatorio: marca.obligatorio
                 };
                 tbody.innerHTML += `
                     <tr>
-                        <td>${marca.marca.Titulo}</td>
+                        <td>${tituloMarca}</td>
                         <td>${opcionesLimpias.join(', ')}</td>
                         <td>
                             <div class="form-check form-switch">
@@ -671,14 +688,14 @@ function cargarMarcas() {
                         </td>
                     </tr>`;
             });
-            const opcionesTbody = document.getElementById('opciones-avanzadas-data');
-            opcionesTbody.innerHTML = '';
-            data.marcas.forEach(marca => {
-                const isActive = Array.isArray(data.marcas_activas) ? data.marcas_activas.includes(marca.uuid) : Object.values(data.marcas_activas).includes(marca.uuid);
+            marcasList.forEach(marca => {
+                const mObj = (typeof marca.marca === 'string') ? (function(){ try { return JSON.parse(marca.marca); } catch(e){ return {}; } })() : (marca.marca || {});
+                const isActive = marcasActivas.includes(marca.uuid) || !!marca.activo;
+                const tituloMarca = mObj.Titulo || mObj.titulo || mObj.nombre || 'Marca';
                 if (isActive) {
                     opcionesTbody.innerHTML += `
                         <tr>
-                            <td>${marca.marca.Titulo}</td>
+                            <td>${tituloMarca}</td>
                             <td>
                                 <button class="btn btn-sm btn-warning" onclick="confirmResetMarca('${marca.uuid}')"><?= __('deporte_padel.reset') ?></button>
                                 <button class="btn btn-sm btn-success" onclick="confirmAplicarMarca('${marca.uuid}')"><?= __('deporte_padel.aplicar') ?></button>
@@ -691,7 +708,8 @@ function cargarMarcas() {
 
 function toggleMarca(uuid) {
     if (confirm('<?= __('deporte_padel.confirmar_cambio_estado') ?>')) {
-        fetch('<?= url("mod/padel/gestion/nominas/marcas/toggle") ?>/' + uuid, { method: 'POST', headers: { 'X-CSRF-TOKEN': '<?= csrf_token() ?>' } })
+        const u = '<?= $this->url("ligas.nominas.marcas-toggle", ["deporte" => $deporte, "uuid" => "00000000-0000-0000-0000-000000000000"]) ?>'.replace('00000000-0000-0000-0000-000000000000', uuid);
+        fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'uuid=' + encodeURIComponent(uuid) })
             .then(response => response.json())
             .then(data => { cargarMarcas(); });
     }
@@ -699,23 +717,26 @@ function toggleMarca(uuid) {
 
 function confirmResetMarca(uuid) {
     if (confirm('<?= __('deporte_padel.confirmar_reset_marca') ?>')) {
-        fetch('<?= url("mod/padel/gestion/nominas/marcas/reset") ?>/' + uuid, { method: 'POST', headers: { 'X-CSRF-TOKEN': '<?= csrf_token() ?>' } })
+        const u = '<?= $this->url("ligas.nominas.marcas-reset", ["deporte" => $deporte, "uuid" => "00000000-0000-0000-0000-000000000000"]) ?>'.replace('00000000-0000-0000-0000-000000000000', uuid);
+        fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'nomina_uuid=' + encodeURIComponent(uuid) })
             .then(response => response.json())
-            .then(data => { alert(data.success); window.location.reload(); });
+            .then(data => { window.location.reload(); });
     }
 }
 
 function confirmAplicarMarca(uuid) {
     if (confirm('<?= __('deporte_padel.confirmar_aplicar_marca') ?>')) {
-        fetch('<?= url("mod/padel/gestion/nominas/marcas/aplicar") ?>/' + uuid, { method: 'POST', headers: { 'X-CSRF-TOKEN': '<?= csrf_token() ?>' } })
+        const u = '<?= $this->url("ligas.nominas.marcas-aplicar", ["deporte" => $deporte, "uuid" => "00000000-0000-0000-0000-000000000000"]) ?>'.replace('00000000-0000-0000-0000-000000000000', uuid);
+        fetch(u, { method: 'POST' })
             .then(response => response.json())
-            .then(data => { alert(data.success); window.location.reload(); });
+            .then(data => { window.location.reload(); });
     }
 }
 
 function confirmEliminarMarca(uuid) {
     if (confirm('<?= __('deporte_padel.confirmar_eliminar_marca') ?>')) {
-        fetch('<?= url("mod/padel/gestion/nominas/marcas/eliminar") ?>/' + uuid, { method: 'POST', headers: { 'X-CSRF-TOKEN': '<?= csrf_token() ?>' } })
+        const u = '<?= $this->url("ligas.nominas.marcas-eliminar", ["deporte" => $deporte, "uuid" => "00000000-0000-0000-0000-000000000000"]) ?>'.replace('00000000-0000-0000-0000-000000000000', uuid);
+        fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'uuid=' + encodeURIComponent(uuid) })
             .then(response => response.json())
             .then(data => { cargarMarcas(); });
     }
@@ -723,9 +744,10 @@ function confirmEliminarMarca(uuid) {
 
 function confirmResetGeneral(uuid) {
     if (confirm('<?= __('deporte_padel.confirmar_reset_general') ?>')) {
-        fetch('<?= url("mod/padel/gestion/nominas/marcas/reset-general") ?>/' + uuid, { method: 'POST', headers: { 'X-CSRF-TOKEN': '<?= csrf_token() ?>' } })
+        const u = '<?= $this->url("ligas.nominas.marcas-reset-general", ["deporte" => $deporte, "uuid" => "00000000-0000-0000-0000-000000000000"]) ?>'.replace('00000000-0000-0000-0000-000000000000', uuid);
+        fetch(u, { method: 'POST' })
             .then(response => response.json())
-            .then(data => { alert(data.success); window.location.reload(); });
+            .then(data => { window.location.reload(); });
     }
 }
 
@@ -898,10 +920,11 @@ document.getElementById('formEditarMarca').addEventListener('submit', function(e
         formulario: formData.get('formulario') === 'on',
         obligatorio: formData.get('obligatorio') === 'on',
     };
-    fetch('<?= url("mod/padel/gestion/nominas/marcas/editar") ?>/' + formData.get('uuid'), {
+    const editUrl = '<?= $this->url("ligas.nominas.marcas-editar", ["deporte" => $deporte, "uuid" => "00000000-0000-0000-0000-000000000000"]) ?>'.replace('00000000-0000-0000-0000-000000000000', formData.get('uuid'));
+    fetch(editUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': '<?= csrf_token() ?>' },
-        body: JSON.stringify(data)
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(Object.assign({ uuid: formData.get('uuid') }, data))
     })
         .then(response => response.json())
         .then(data => {
@@ -915,13 +938,38 @@ document.addEventListener('DOMContentLoaded', cargarMarcas);
 
 <script>
 $(document).on('click', '.btn-inscribir', function () {
-    const categoriaUuid = $(this).data('uuid');
+    const categoriaUuid = $(this).data('categoria-uuid');
     $('#campoCategoriaUuid').val(categoriaUuid);
+    $('#campoNominaUuid').val('');
     const $form = $('#modalInscribirUsuarios').find('form');
     $form.attr('action', '<?= $this->url('ligas.nominas.inscribir', ['deporte' => $deporte ?? 'padel', 'uuid' => $evento['uuid'] ?? 'fake-uuid']) ?>');
-    $form.find('input[name="nomina_uuid"]').remove();
     $('#usuario_id_1').val(null).trigger('change');
     $('#usuario_id_2').val(null).trigger('change');
+});
+$('#formInscribirUsuarios').on('submit', function (e) {
+    e.preventDefault();
+    const form = this;
+    if (typeof cargando === 'function') cargando();
+    $.ajax({
+        url: $(form).attr('action'),
+        method: 'POST',
+        data: $(form).serialize(),
+        dataType: 'json',
+        success: function (response) {
+            if (response.ok || response.success) {
+                $('#modalInscribirUsuarios').modal('hide');
+                location.reload();
+            } else {
+                if (typeof cerrarCargando === 'function') cerrarCargando();
+                alert(response.error || response.message || '<?= __('deporte_padel.error_general') ?>');
+            }
+        },
+        error: function (xhr) {
+            if (typeof cerrarCargando === 'function') cerrarCargando();
+            const msg = (xhr.responseJSON && xhr.responseJSON.error) ? xhr.responseJSON.error : '<?= __('deporte_padel.error_general') ?>';
+            alert(msg);
+        }
+    });
 });
 $(document).on('click', '.btn-ordenar-ranking, .btn-ordenar-random', function () {
     const categoriaUuid = $(this).data('categoria-uuid');
@@ -1173,8 +1221,10 @@ $('#modalInscribirUsuarios').on('shown.bs.modal', function (event) {
 
     // Limpiar y reinicializar Select2
     $('.select2-ajax').each(function () {
-        $(this).val(null).trigger('change');
-        $(this).select2('destroy');
+        if ($(this).hasClass('select2-hidden-accessible')) {
+            $(this).val(null).trigger('change');
+            $(this).select2('destroy');
+        }
     });
 
     // Prellenar selects para editar
@@ -1188,6 +1238,7 @@ $('#modalInscribirUsuarios').on('shown.bs.modal', function (event) {
 
     // Inicializar Select2
     $('.select2-ajax').select2({
+        width: '100%',
         dropdownParent: $('#modalInscribirUsuarios'),
         placeholder: '<?= __("dios.js1") ?>',
         minimumInputLength: 2,

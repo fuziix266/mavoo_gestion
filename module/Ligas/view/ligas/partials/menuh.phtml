@@ -101,7 +101,7 @@ $items = [
     <?php if (! $item['show']) continue; ?>
     <?php $active = str_contains($uri, $item['match']); ?>
     <li class="mavoo-tabbar__item<?= $active ? ' active' : '' ?>">
-        <a href="<?= $this->escapeUrl($item['href']) ?>" class="mavoo-tabbar__link">
+        <a href="<?= $this->escapeHtmlAttr($item['href']) ?>" class="mavoo-tabbar__link">
             <i class="ph-fill <?= $item['icon'] ?> mavoo-tabbar__icon"></i>
             <span class="mavoo-tabbar__label"><?= $this->escapeHtml($item['label']) ?></span>
             <span class="mavoo-tabbar__hint"><?= $this->escapeHtml($item['hint']) ?></span>

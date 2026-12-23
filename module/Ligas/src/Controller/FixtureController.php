@@ -51,6 +51,22 @@ class FixtureController extends AbstractActionController
                     'SELECT * FROM mod_gestion_sedes WHERE mod_evento_id = ? AND activo = 1 ORDER BY fecha_inicio ASC',
                     [$eventoId]
                 );
+                foreach ($sedes as &$sedeRow) {
+                    $sedeRow['canchas'] = $this->dbQuery(
+                        'SELECT sc.*, sl.nombre AS sede_nombre, sl.direccion AS sede_direccion
+                           FROM mod_gestion_sedes_canchas sc
+                           LEFT JOIN mod_gestion_sedes_listas sl ON sl.uuid = sc.sede_lista_uuid
+                          WHERE sc.mod_gestion_sede_id = ? AND sc.activo = 1
+                          ORDER BY sc.id ASC',
+                        [(int) $sedeRow['id']]
+                    );
+                }
+                unset($sedeRow);
+                $ajRows = $this->dbQuery(
+                    'SELECT * FROM mod_gestion_ajustes WHERE evento_id = ? ORDER BY id DESC LIMIT 1',
+                    [$eventoId]
+                );
+                $ultimoAjuste = $ajRows[0] ?? null;
                 $progRows = $this->dbQuery('SELECT * FROM mod_gestion_fixture_prog WHERE mod_evento_id = ? LIMIT 1', [$eventoId]);
                 $fixtureProg = $progRows[0] ?? null;
                 $bloqRows = $this->dbQuery('SELECT sede_id, bloqueos FROM mod_gestion_fixture WHERE mod_evento_id = ?', [$eventoId]);
@@ -71,7 +87,7 @@ class FixtureController extends AbstractActionController
             'uuid' => $uuid,
             'evento' => $evento,
             'eventos' => $this->getEventos($deporte, (int) ($identity['id'] ?? 0)),
-            'ultimoAjuste' => null,
+            'ultimoAjuste' => $ultimoAjuste ?? null,
             'paises' => [],
             'menuEV' => $menuEV,
             'categorias' => $categorias,
@@ -102,23 +118,31 @@ class FixtureController extends AbstractActionController
 
     public function linksAction(): JsonModel
     {
+        $deporte = $this->params()->fromRoute('deporte', 'padel');
         $eventoId = (int) ($this->params()->fromQuery('evento_id', 0));
         if (! $eventoId) {
-            return new JsonModel([]);
+            return new JsonModel(['data' => []]);
         }
         $rows = $this->dbQuery(
-            'SELECT s.id, s.uuid, s.fecha_inicio, s.fecha_cierre,
-                    sc.uuid AS cancha_uuid, sc.cantidad,
-                    sl.nombre, sl.direccion
-               FROM mod_gestion_sedes s
-               LEFT JOIN mod_gestion_sedes_canchas sc ON sc.mod_gestion_sede_id = s.id AND sc.activo = 1
-               LEFT JOIN mod_gestion_sedes_listas sl ON sl.uuid = sc.sede_lista_uuid
-              WHERE s.mod_evento_id = ? AND s.activo = 1
-              ORDER BY s.fecha_inicio ASC',
+            'SELECT c.uuid, c.updated_at, c.fixture, cl.titulo, cl.subtitulo
+               FROM mod_gestion_categorias c
+               LEFT JOIN mod_gestion_categorias_listas cl ON cl.uuid = c.categoria
+              WHERE c.mod_evento_id = ? AND c.activo = 1
+              ORDER BY COALESCE(cl.orden, 999) ASC',
             [$eventoId]
         );
+        $data = [];
+        foreach ($rows as $r) {
+            $data[] = [
+                'uuid' => $r['uuid'],
+                'categoria' => trim(($r['titulo'] ?? '') . ' ' . ($r['subtitulo'] ?? '')),
+                'lastUpdate' => $r['updated_at'] ?? '—',
+                'enlaceEs' => ! empty($r['fixture']) ? "https://info.mavoo.org/fixture/{$deporte}/es/{$r['uuid']}" : __('deporte_padel.no_generado'),
+                'enlaceEn' => ! empty($r['fixture']) ? "https://info.mavoo.org/fixture/{$deporte}/en/{$r['uuid']}" : __('deporte_padel.no_generado'),
+            ];
+        }
 
-        return new JsonModel($rows);
+        return new JsonModel(['data' => $data]);
     }
 
     public function toggleAction(): JsonModel
@@ -143,13 +167,44 @@ class FixtureController extends AbstractActionController
         $row = $this->fetchOne('SELECT id, bloqueos FROM mod_gestion_fixture WHERE mod_evento_id = ? AND sede_id = ? LIMIT 1', [$eventoId, $sedeId]);
         $bloqueos = $row ? (json_decode((string) ($row['bloqueos'] ?? '[]'), true) ?: []) : [];
 
+        $accion = (string) ($body['accion'] ?? '');
         $bloque = (string) ($body['bloque'] ?? '');
         $cancha = (string) ($body['cancha'] ?? '');
-        $key = "{$bloque}_{$cancha}";
-        if (isset($bloqueos[$key])) {
-            unset($bloqueos[$key]);
-        } else {
-            $bloqueos[$key] = true;
+        $bloques = (array) ($body['bloques'] ?? []);
+        $totalCanchas = (int) ($body['total_canchas'] ?? 0);
+
+        if ($accion === 'bloquear' && $bloque !== '' && $cancha !== '') {
+            $bloqueos[$bloque][$cancha] = true;
+        } elseif ($accion === 'desbloquear' && $bloque !== '' && $cancha !== '') {
+            unset($bloqueos[$bloque][$cancha]);
+        } elseif ($accion === 'bloquear_fila' && $bloque !== '') {
+            for ($c = 1; $c <= $totalCanchas; $c++) {
+                $bloqueos[$bloque][(string) $c] = true;
+            }
+        } elseif ($accion === 'desbloquear_fila' && $bloque !== '') {
+            unset($bloqueos[$bloque]);
+        } elseif ($accion === 'bloquear_columna' && $cancha !== '') {
+            foreach ($bloques as $b) {
+                $bloqueos[(string) $b][$cancha] = true;
+            }
+        } elseif ($accion === 'desbloquear_columna' && $cancha !== '') {
+            foreach ($bloques as $b) {
+                unset($bloqueos[(string) $b][$cancha]);
+            }
+        } elseif ($accion === 'bloquear_todos') {
+            foreach ($bloques as $b) {
+                for ($c = 1; $c <= $totalCanchas; $c++) {
+                    $bloqueos[(string) $b][(string) $c] = true;
+                }
+            }
+        } elseif ($accion === 'desbloquear_todos') {
+            $bloqueos = [];
+        } elseif ($bloque !== '' && $cancha !== '') {
+            if (isset($bloqueos[$bloque][$cancha])) {
+                unset($bloqueos[$bloque][$cancha]);
+            } else {
+                $bloqueos[$bloque][$cancha] = true;
+            }
         }
 
         $json = json_encode($bloqueos);
@@ -186,9 +241,12 @@ class FixtureController extends AbstractActionController
         if (! $eventoId) {
             return new JsonModel(['success' => false, 'error' => 'evento_id requerido']);
         }
+        $userId = (int) ($identity['id'] ?? 0);
         $tieneAcceso = $this->fetchOne(
-            'SELECT 1 FROM mod_eventos e INNER JOIN evento_user eu ON eu.mod_evento_id = e.id WHERE e.id = ? AND eu.user_id = ?',
-            [$eventoId, $identity['id'] ?? 0]
+            'SELECT 1 FROM mod_eventos e
+               LEFT JOIN evento_user eu ON eu.mod_evento_id = e.id AND eu.user_id = ?
+              WHERE e.id = ? AND (e.user_id = ? OR eu.user_id IS NOT NULL OR ? = 1)',
+            [$userId, $eventoId, $userId, $this->auth->hasRole('dios') || $this->auth->hasRole('admin') || $this->auth->hasRole('ceo') ? 1 : 0]
         );
         if (! $tieneAcceso) {
             return new JsonModel(['success' => false, 'error' => 'Evento no encontrado']);
@@ -379,9 +437,12 @@ class FixtureController extends AbstractActionController
         if (! $eventoId) {
             return new JsonModel(['success' => false, 'error' => 'evento_id requerido']);
         }
+        $userId = (int) ($identity['id'] ?? 0);
         $tieneAcceso = $this->fetchOne(
-            'SELECT 1 FROM mod_eventos e INNER JOIN evento_user eu ON eu.mod_evento_id = e.id WHERE e.id = ? AND eu.user_id = ?',
-            [$eventoId, $identity['id'] ?? 0]
+            'SELECT 1 FROM mod_eventos e
+               LEFT JOIN evento_user eu ON eu.mod_evento_id = e.id AND eu.user_id = ?
+              WHERE e.id = ? AND (e.user_id = ? OR eu.user_id IS NOT NULL OR ? = 1)',
+            [$userId, $eventoId, $userId, $this->auth->hasRole('dios') || $this->auth->hasRole('admin') || $this->auth->hasRole('ceo') ? 1 : 0]
         );
         if (! $tieneAcceso) {
             return new JsonModel(['success' => false, 'error' => 'Evento no encontrado']);
@@ -520,7 +581,7 @@ class FixtureController extends AbstractActionController
             [$eventoId]
         );
 
-        return new JsonModel($rows);
+        return new JsonModel(['success' => true, 'categorias' => $rows]);
     }
 
     public function agregarAction(): JsonModel
@@ -571,8 +632,13 @@ class FixtureController extends AbstractActionController
         $catId = (int) ($data['categoria_id'] ?? 0);
         $row = $this->fetchOne('SELECT partidos FROM mod_gestion_categorias WHERE id = ? LIMIT 1', [$catId]);
         $partidos = $row ? (json_decode((string) ($row['partidos'] ?? '[]'), true) ?: []) : [];
+        $out = [];
+        foreach ($partidos as $idx => $p) {
+            $p['partido_idx'] = $idx + 1;
+            $out[] = $p;
+        }
 
-        return new JsonModel($partidos);
+        return new JsonModel(['success' => true, 'partidos' => $out]);
     }
 
     public function validarMovimientoAction(): JsonModel
@@ -644,6 +710,10 @@ class FixtureController extends AbstractActionController
         return new JsonModel([
             'ok' => true,
             'success' => true,
+            'parejaA' => null,
+            'parejaB' => null,
+            'parejaA_nombre' => 'Pareja A',
+            'parejaB_nombre' => 'Pareja B',
             'duelo' => $duelo ?? ['categoria_id' => $catId, 'partido_idx' => $partidoIdx, 'sets' => [], 'hora_inicio' => null, 'hora_fin' => null],
         ]);
     }
@@ -1382,7 +1452,7 @@ class FixtureController extends AbstractActionController
         }
         try {
             return $this->dbQuery(
-                'SELECT uuid, titulo, inscripcion, referencia_utc FROM mod_eventos WHERE deporte = ? ORDER BY referencia_utc DESC LIMIT 30',
+                'SELECT id, uuid, titulo, inscripcion, referencia_utc FROM mod_eventos WHERE deporte = ? ORDER BY referencia_utc DESC LIMIT 30',
                 [$deporte]
             );
         } catch (\Throwable $e) {

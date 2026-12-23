@@ -214,11 +214,11 @@ $currentPath = basename(parse_url($requestUri, PHP_URL_PATH) ?? '');
        El nav-scroll ya tiene overflow-x:auto, por lo que en pantallas pequeñas
        el contenido se puede hacer scroll horizontal. */
     .mavoo-nav .nav-scroll {
-        padding: 0 1.5rem;
+        padding: 0 .75rem;
     }
-    @media (min-width: 768px)  { .mavoo-nav { margin: 0 1.5rem; } }
-    @media (min-width: 1200px) { .mavoo-nav { margin: 0 2rem; } }
-    @media (min-width: 1200px) { .mavoo-nav .nav-scroll { padding: 0 2rem; } }
+    @media (min-width: 768px)  { .mavoo-nav { margin: 0 1.25rem; } }
+    @media (min-width: 1200px) { .mavoo-nav { margin: 0 1.25rem; } }
+    @media (min-width: 1200px) { .mavoo-nav .nav-scroll { padding: 0 .75rem; } }
     @media (max-width: 575px)  { .mavoo-nav { margin: 0 .5rem; } .mavoo-nav .nav-scroll { padding: 0 .5rem; } }
     .mavoo-nav .nav-scroll {
         height: 100%;
@@ -251,10 +251,10 @@ $currentPath = basename(parse_url($requestUri, PHP_URL_PATH) ?? '');
     .mavoo-nav .main-nav > li > a {
         display: flex;
         align-items: center;
-        gap: .4rem;
-        padding: 0 1rem;
+        gap: .28rem;
+        padding: 0 .62rem;
         color: #4B5563;
-        font-size: .9rem;
+        font-size: .82rem;
         font-weight: 500;
         text-decoration: none;
         border-bottom: 3px solid transparent;
@@ -262,6 +262,13 @@ $currentPath = basename(parse_url($requestUri, PHP_URL_PATH) ?? '');
         cursor: pointer;
         white-space: nowrap;
         user-select: none;
+    }
+    @media (min-width: 1440px) {
+        .mavoo-nav .main-nav > li > a {
+            padding: 0 .88rem;
+            font-size: .88rem;
+            gap: .38rem;
+        }
     }
     .mavoo-nav .main-nav > li > a:hover {
         color: rgb(var(--primary-rgb));
@@ -297,7 +304,8 @@ $currentPath = basename(parse_url($requestUri, PHP_URL_PATH) ?? '');
         top: auto;
         left: auto;
         min-width: 230px;
-        background: #fff;
+        background: #ffffff !important;
+        opacity: 1 !important;
         border: 1px solid #E5E7EB;
         border-radius: 10px;
         box-shadow: 0 12px 28px rgba(0,0,0,.18), 0 2px 4px rgba(0,0,0,.06);
@@ -305,7 +313,7 @@ $currentPath = basename(parse_url($requestUri, PHP_URL_PATH) ?? '');
         padding: .4rem 0;
         margin: 0;
         display: none;
-        z-index: 12000;
+        z-index: 12000 !important;
     }
     .mavoo-nav .main-nav > li > ul.submenu.show {
         display: block;
@@ -759,12 +767,19 @@ textarea.form-control {
     resize: vertical;
 }
 
-/* Select arrow — más limpio */
+/* Select arrow — más limpio y sin flecha nativa duplicada */
 .form-select {
-    background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%23475569' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M2 5l6 6 6-6'/%3E%3C/svg%3E");
-    background-position: right .9rem center;
-    background-size: 14px 12px;
-    padding-right: 2.25rem;
+    -webkit-appearance: none !important;
+    -moz-appearance: none !important;
+    appearance: none !important;
+    background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%23475569' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M2 5l6 6 6-6'/%3E%3C/svg%3E") !important;
+    background-repeat: no-repeat !important;
+    background-position: right .9rem center !important;
+    background-size: 14px 12px !important;
+    padding-right: 2.25rem !important;
+}
+select.form-select::picker-icon {
+    display: none !important;
 }
 
 /* Select2 (sobrescribe si está cargado) */
@@ -1356,6 +1371,8 @@ textarea.form-control {
    MODALS — cabecera con gradiente y mejor jerarquía
    ============================================================ */
 .modal-content {
+    background-color: #ffffff !important;
+    opacity: 1 !important;
     border: none;
     border-radius: var(--mavoo-radius-lg);
     box-shadow: 0 24px 60px rgba(15, 23, 42, .25);
@@ -1696,19 +1713,19 @@ a:hover { color: var(--mavoo-primary-700); }
     list-style: none;
     display: flex;
     flex-wrap: wrap;
-    gap: 12px;
+    gap: 10px;
     padding: 0;
     margin: 0 0 1.5rem;
 }
 .mavoo-tabbar__item {
-    flex: 1 1 130px;
-    min-width: 120px;
+    flex: 1 1 105px;
+    min-width: 100px;
 }
 .mavoo-tabbar__link {
     display: block;
     text-align: center;
     text-decoration: none;
-    padding: 16px 10px;
+    padding: 12px 8px;
     background: var(--mavoo-white);
     border: 1px solid var(--mavoo-ink-200);
     border-radius: var(--mavoo-radius-lg);
@@ -1867,7 +1884,7 @@ a:hover { color: var(--mavoo-primary-700); }
                         <li><a href="<?= $this->url('ligas.nominas', ['deporte' => $sport]) ?>">Nóminas</a></li>
                         <li><a href="<?= $this->url('ligas.ranking', ['deporte' => $sport]) ?>">Ranking</a></li>
                         <li><a href="<?= $this->url('ligas.fixture', ['deporte' => $sport]) ?>">Fixture</a></li>
-                        <li><a href="#">Arriendo de Canchas</a></li>
+                        <li><a href="<?= $this->url('reservas') ?>">Arriendo de Canchas</a></li>
                     </ul>
                 </li>
                 <?php
@@ -1960,6 +1977,22 @@ a:hover { color: var(--mavoo-primary-700); }
     // =================== Loader en submit ===================
     document.addEventListener('submit', function (e) {
         if (!e.defaultPrevented && e.target.tagName === 'FORM') cargando();
+    });
+
+    // =================== Evitar modales atrapados en cards con overflow/z-index ===================
+    function relocateModalsToBody() {
+        document.querySelectorAll('.modal').forEach(function (modalEl) {
+            if (modalEl.parentElement && modalEl.parentElement !== document.body) {
+                document.body.appendChild(modalEl);
+            }
+        });
+    }
+    relocateModalsToBody();
+    document.addEventListener('DOMContentLoaded', relocateModalsToBody);
+    document.addEventListener('show.bs.modal', function (e) {
+        if (e.target && e.target.parentElement && e.target.parentElement !== document.body) {
+            document.body.appendChild(e.target);
+        }
     });
 
     // =================== Menú: dropdowns ===================
