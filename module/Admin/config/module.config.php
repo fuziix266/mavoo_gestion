@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Admin;
 
+use Auth\Service\AuthService;
 use Laminas\Db\Adapter\Adapter;
 use Laminas\Router\Http\Literal;
 use Laminas\Router\Http\Segment;
@@ -246,8 +247,9 @@ return [
         'factories' => [
             Controller\IndexController::class => function ($container) {
                 $db = $container->get(Adapter::class);
+                $auth = $container->has(AuthService::class) ? $container->get(AuthService::class) : null;
 
-                return new Controller\IndexController($db);
+                return new Controller\IndexController($db, $auth);
             },
         ],
     ],

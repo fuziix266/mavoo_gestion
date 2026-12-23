@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace Admin\Controller;
 
+use Auth\Service\AuthService;
 use Laminas\Db\Adapter\Adapter;
 use Laminas\Db\Adapter\Driver\StatementInterface;
 use Laminas\Db\ResultSet\ResultSet;
 use Laminas\Http\Client;
 use Laminas\Mvc\Controller\AbstractActionController;
+use Laminas\Mvc\MvcEvent;
+use Laminas\Session\Container;
 use Laminas\View\Model\JsonModel;
 use Laminas\View\Model\ViewModel;
 use Ramsey\Uuid\Uuid;
@@ -24,9 +27,49 @@ class IndexController extends AbstractActionController
 {
     private Adapter $db;
 
-    public function __construct(Adapter $db)
+    private ?AuthService $auth;
+
+    public function __construct(Adapter $db, ?AuthService $auth = null)
     {
         $this->db = $db;
+        $this->auth = $auth;
+    }
+
+    /**
+     * Guard de autorización por rol para todo el módulo Admin:
+     * solo usuarios con rol 'dios', 'ceo' o 'admin' pueden acceder.
+     */
+    public function onDispatch(MvcEvent $e)
+    {
+        $roles = [];
+        if ($this->auth !== null) {
+            $identity = $this->auth->getIdentity();
+            $roles = $identity ? $this->auth->getUserRoles((int) ($identity['id'] ?? 0)) : [];
+        }
+        if (empty($roles)) {
+            $session = new Container('auth');
+            $roles = is_array($session->roles ?? null) ? $session->roles : [];
+        }
+
+        if (empty(array_intersect(['dios', 'ceo', 'admin'], $roles))) {
+            $request = $this->getRequest();
+            $accept = $request->getHeader('Accept') ? $request->getHeader('Accept')->getFieldValue() : '';
+            if ((method_exists($request, 'isXmlHttpRequest') && $request->isXmlHttpRequest()) || str_contains($accept, 'application/json')) {
+                $this->getResponse()->setStatusCode(403);
+                $result = new JsonModel(['ok' => false, 'error' => 'Acceso denegado: rol insuficiente']);
+                $e->setResult($result);
+
+                return $result;
+            }
+            $this->getResponse()->setStatusCode(403);
+            $targetRoute = in_array('jugador', $roles, true) ? 'jugador' : 'dashboard';
+            $resp = $this->redirect()->toRoute($targetRoute);
+            $e->setResult($resp);
+
+            return $resp;
+        }
+
+        return parent::onDispatch($e);
     }
 
     public function indexAction()
@@ -493,8 +536,12 @@ SQL;
     /** POST AJAX: devuelve HTML de filas para la tabla de usuarios con ese acceso */
     public function listarAccesosAction()
     {
-        $deporteUuid = $this->params()->fromPost('deporte_uuid');
-        $accesoUuid = $this->params()->fromPost('acceso_uuid');
+        $body = $this->getRequest()->getPost()->toArray();
+        if (empty($body)) {
+            $body = json_decode((string) $this->getRequest()->getContent(), true) ?: [];
+        }
+        $deporteUuid = $body['deporte_uuid'] ?? null;
+        $accesoUuid = $body['acceso_uuid'] ?? null;
 
         $acceso = $this->fetchOne(
             'SELECT roles, permisos FROM deporte_accesos WHERE uuid = ?',
@@ -502,7 +549,7 @@ SQL;
         );
 
         if (! $acceso) {
-            return new JsonModel(['html' => '<tr><td colspan="4" class="text-muted">Acceso no encontrado</td></tr>']);
+            return new JsonModel(['html' => '', 'error' => 'Acceso no encontrado']);
         }
 
         $roles = json_decode($acceso['roles'] ?? '[]', true) ?: [];

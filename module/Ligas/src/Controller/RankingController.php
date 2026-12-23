@@ -59,13 +59,14 @@ class RankingController extends AbstractActionController
                 );
                 $asociacion = $asocRows[0] ?? null;
                 $categorias = $this->dbQuery(
-                    'SELECT c.*, cl.titulo, cl.subtitulo
+                    'SELECT c.*, cl.id AS cat_lista_id, cl.titulo, cl.subtitulo
                        FROM mod_gestion_categorias c
                        LEFT JOIN mod_gestion_categorias_listas cl ON cl.uuid = c.categoria
                       WHERE c.mod_evento_id = ? AND c.activo = 1
                       ORDER BY COALESCE(cl.orden, 999) ASC',
                     [(int) $evento['id']]
                 );
+                $evento['categorias'] = $categorias;
             }
         }
 

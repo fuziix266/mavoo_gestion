@@ -242,10 +242,10 @@ $this->inlineScript()
         })
         .then(function (r) { return r.json(); })
         .then(function (data) {
-            $('#tbodyUsuariosAcceso').html(data.html || '');
             if ($.fn.DataTable && $.fn.DataTable.isDataTable('#tablaUsuariosAcceso')) {
                 $('#tablaUsuariosAcceso').DataTable().destroy();
             }
+            $('#tbodyUsuariosAcceso').html(data.html || '');
             if ($.fn.DataTable) {
                 $('#tablaUsuariosAcceso').DataTable({
                     language: { zeroRecords: 'Sin resultados', info: 'Mostrando _START_ a _END_ de _TOTAL_' }

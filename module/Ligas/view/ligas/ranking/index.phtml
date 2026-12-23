@@ -204,6 +204,12 @@ $categorias = $this->categorias ?? [];
                                     <td>
                                         <?php
                                         $categoria_manual = !empty($rankArr['categoria_manual']) ? mod_gestion_lookup('mod_gestion_categorias_listas', 'id', $rankArr['categoria_manual']) : null;
+                                        if (!$categoria_manual && !empty($rankArr['categoria_manual'])) {
+                                            $catModMan = mod_gestion_lookup('mod_gestion_categorias', 'id', $rankArr['categoria_manual']);
+                                            if ($catModMan && !empty($catModMan['categoria'])) {
+                                                $categoria_manual = mod_gestion_lookup('mod_gestion_categorias_listas', 'uuid', $catModMan['categoria']);
+                                            }
+                                        }
                                         ?>
                                         <?= $categoria_manual ? $this->escapeHtml(($categoria_manual['titulo'] ?? '') . ' ' . ($categoria_manual['subtitulo'] ?? '')) : 'N/A' ?>
                                     </td>
@@ -394,18 +400,25 @@ $categorias = $this->categorias ?? [];
                             </div>
                             <div class="mb-3">
                                 <label class="form-label"><?= __('deporte_padel.categorias') ?></label>
-                                <?php foreach (($evento['categorias'] ?? []) as $categoria): ?>
+                                <?php foreach (($categorias ?? ($evento['categorias'] ?? [])) as $categoria): ?>
                                 <?php
                                 $categoria_uuid = is_object($categoria) ? ($categoria->categoria ?? '') : ($categoria['categoria'] ?? '');
                                 $categoria_id = is_object($categoria) ? ($categoria->id ?? '') : ($categoria['id'] ?? '');
-                                $categoria_lista = mod_gestion_lookup('mod_gestion_categorias_listas', 'uuid', $categoria_uuid);
+                                $catTit = is_object($categoria) ? ($categoria->titulo ?? '') : ($categoria['titulo'] ?? '');
+                                $catSub = is_object($categoria) ? ($categoria->subtitulo ?? '') : ($categoria['subtitulo'] ?? '');
+                                if ($catTit === '' && $categoria_uuid !== '') {
+                                    $categoria_lista = mod_gestion_lookup('mod_gestion_categorias_listas', 'uuid', $categoria_uuid);
+                                    $catTit = is_array($categoria_lista) ? ($categoria_lista['titulo'] ?? '') : ($categoria_lista->titulo ?? '');
+                                    $catSub = is_array($categoria_lista) ? ($categoria_lista['subtitulo'] ?? '') : ($categoria_lista->subtitulo ?? '');
+                                }
+                                $catLabel = trim($catTit . ' ' . $catSub) ?: 'N/A';
                                 ?>
                                 <div class="form-check">
-                                    <input class="form-check-input" type="checkbox" name="categorias[]" value="<?= $categoria_id ?>" id="categoria_<?= $categoria_id ?>">
-                                    <label class="form-check-label" for="categoria_<?= $categoria_id ?>"><?= $categoria_lista ? ($categoria_lista->titulo . ' ' . $categoria_lista->subtitulo) : 'N/A' ?></label>
+                                    <input class="form-check-input" type="checkbox" name="categorias[]" value="<?= $this->escapeHtmlAttr((string) $categoria_id) ?>" id="categoria_<?= $this->escapeHtmlAttr((string) $categoria_id) ?>">
+                                    <label class="form-check-label" for="categoria_<?= $this->escapeHtmlAttr((string) $categoria_id) ?>"><?= $this->escapeHtml($catLabel) ?></label>
                                     <select class="form-control mt-1" name="porcentajes[]">
-                                        <option value="<?= $categoria_id ?>_1.0">100%</option>
-                                        <option value="<?= $categoria_id ?>_0.5">50%</option>
+                                        <option value="<?= $this->escapeHtmlAttr((string) $categoria_id) ?>_1.0">100%</option>
+                                        <option value="<?= $this->escapeHtmlAttr((string) $categoria_id) ?>_0.5">50%</option>
                                     </select>
                                 </div>
                                 <?php endforeach; ?>
@@ -435,8 +448,9 @@ $categorias = $this->categorias ?? [];
                                     <option value=""><?= __('deporte_padel.seleccione_categoria') ?></option>
                                     <?php foreach ($categorias as $cateRaw):
                                         $cate = is_array($cateRaw) ? $cateRaw : (array) $cateRaw;
+                                        $cateVal = $cate['cat_lista_id'] ?? ($cate['id'] ?? '');
                                     ?>
-                                    <option value="<?= $this->escapeHtmlAttr((string) ($cate['id'] ?? '')) ?>" <?= old('categoria_manual') == ($cate['id'] ?? '') ? 'selected' : '' ?>>
+                                    <option value="<?= $this->escapeHtmlAttr((string) $cateVal) ?>" <?= old('categoria_manual') == $cateVal ? 'selected' : '' ?>>
                                         <?= $this->escapeHtml(($cate['titulo'] ?? '') . ' ' . ($cate['subtitulo'] ?? '')) ?>
                                     </option>
                                     <?php endforeach; ?>

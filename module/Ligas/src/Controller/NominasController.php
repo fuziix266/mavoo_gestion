@@ -141,6 +141,10 @@ class NominasController extends AbstractActionController
                     'tipo' => 'email',
                     'mensaje' => 'Ya existe un usuario registrado con ese correo electrónico.',
                     'user' => $rows[0],
+                    'detalles' => [
+                        'nombre' => $rows[0]['name'],
+                        'email' => $rows[0]['email'],
+                    ],
                 ]);
             }
         }
@@ -161,6 +165,10 @@ class NominasController extends AbstractActionController
                     'tipo' => 'identificacion',
                     'mensaje' => 'Ya existe un usuario registrado con ese documento.',
                     'user' => $rows[0],
+                    'detalles' => [
+                        'nombre' => $rows[0]['name'],
+                        'email' => $rows[0]['email'],
+                    ],
                 ]);
             }
         }
@@ -734,19 +742,36 @@ class NominasController extends AbstractActionController
     public function marcasGuardarAction(): JsonModel
     {
         if (! $this->getRequest()->isPost()) {
-            return new JsonModel(['ok' => false]);
+            return new JsonModel(['ok' => false, 'success' => false]);
         }
         $data = $this->getRequest()->getPost()->toArray();
+        if (empty($data)) {
+            $data = json_decode((string) $this->getRequest()->getContent(), true) ?: [];
+        }
         $deporte = $this->params()->fromRoute('deporte', 'padel');
-        $eventoUuid = $this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id');
+        $eventoUuid = $this->params()->fromRoute('uuid') ?: ($data['evento_uuid'] ?? $this->params()->fromRoute('id'));
         $evRow = $this->dbQuery('SELECT id, user_id FROM mod_eventos WHERE uuid = ? LIMIT 1', [$eventoUuid]);
         $evento = $evRow[0] ?? null;
         if (! $evento) {
-            return new JsonModel(['ok' => false, 'error' => 'Evento no encontrado']);
+            return new JsonModel(['ok' => false, 'success' => false, 'error' => 'Evento no encontrado']);
         }
-        $marcaJson = is_string($data['marca'] ?? null)
-            ? $data['marca']
-            : json_encode($data['marca'] ?? ['nombre' => $data['nombre'] ?? 'Marca', 'valores' => $data['valores'] ?? []], JSON_UNESCAPED_UNICODE);
+        if (is_string($data['marca'] ?? null)) {
+            $marcaJson = $data['marca'];
+        } elseif (is_array($data['marca'] ?? null)) {
+            $marcaJson = json_encode($data['marca'], JSON_UNESCAPED_UNICODE);
+        } else {
+            $titulo = $data['titulo'] ?? ($data['Titulo'] ?? ($data['nombre'] ?? 'Marca'));
+            $opciones = $data['opciones'] ?? ($data['valores'] ?? []);
+            $estilo = $data['estilo'] ?? array_fill(0, count((array) $opciones), 'success');
+            $marcaJson = json_encode([
+                'Titulo' => $titulo,
+                'nombre' => $titulo,
+                'opciones' => array_values((array) $opciones),
+                'valores' => array_values((array) $opciones),
+                'estilo' => array_values((array) $estilo),
+                'elegido' => $data['elegido'] ?? null,
+            ], JSON_UNESCAPED_UNICODE);
+        }
 
         $newUuid = Uuid::uuid4()->toString();
         $ok = $this->dbWrite(
@@ -763,24 +788,31 @@ class NominasController extends AbstractActionController
             ]
         );
 
-        return new JsonModel(['ok' => (bool) $ok, 'uuid' => $newUuid]);
+        return new JsonModel([
+            'ok' => (bool) $ok,
+            'success' => $ok ? 'Marca creada correctamente' : false,
+            'uuid' => $newUuid,
+        ]);
     }
 
     public function marcasToggleAction(): JsonModel
     {
         if (! $this->getRequest()->isPost()) {
-            return new JsonModel(['ok' => false]);
+            return new JsonModel(['ok' => false, 'success' => false]);
         }
         $data = $this->getRequest()->getPost()->toArray();
-        $ident = $data['uuid'] ?? ($data['id'] ?? null);
+        if (empty($data)) {
+            $data = json_decode((string) $this->getRequest()->getContent(), true) ?: [];
+        }
+        $ident = $data['uuid'] ?? ($data['id'] ?? $this->params()->fromRoute('uuid'));
         if (! $ident) {
-            return new JsonModel(['ok' => false]);
+            return new JsonModel(['ok' => false, 'success' => false]);
         }
         $ok = ctype_digit((string) $ident)
             ? $this->dbWrite('UPDATE mod_gestion_marcas SET activo = NOT activo, updated_at = NOW() WHERE id = ?', [(int) $ident])
             : $this->dbWrite('UPDATE mod_gestion_marcas SET activo = NOT activo, updated_at = NOW() WHERE uuid = ?', [$ident]);
 
-        return new JsonModel(['ok' => (bool) $ok]);
+        return new JsonModel(['ok' => (bool) $ok, 'success' => (bool) $ok]);
     }
 
     public function marcasResetAction(): JsonModel
@@ -805,18 +837,21 @@ class NominasController extends AbstractActionController
     public function marcasEliminarAction(): JsonModel
     {
         if (! $this->getRequest()->isPost()) {
-            return new JsonModel(['ok' => false]);
+            return new JsonModel(['ok' => false, 'success' => false]);
         }
         $data = $this->getRequest()->getPost()->toArray();
-        $ident = $data['uuid'] ?? ($data['id'] ?? null);
+        if (empty($data)) {
+            $data = json_decode((string) $this->getRequest()->getContent(), true) ?: [];
+        }
+        $ident = $data['uuid'] ?? ($data['id'] ?? $this->params()->fromRoute('uuid'));
         if (! $ident) {
-            return new JsonModel(['ok' => false]);
+            return new JsonModel(['ok' => false, 'success' => false]);
         }
         $ok = ctype_digit((string) $ident)
             ? $this->dbWrite('DELETE FROM mod_gestion_marcas WHERE id = ?', [(int) $ident])
             : $this->dbWrite('DELETE FROM mod_gestion_marcas WHERE uuid = ?', [$ident]);
 
-        return new JsonModel(['ok' => (bool) $ok]);
+        return new JsonModel(['ok' => (bool) $ok, 'success' => (bool) $ok]);
     }
 
     public function marcasResetGeneralAction(): JsonModel
@@ -841,22 +876,41 @@ class NominasController extends AbstractActionController
     public function marcasUpdateAction(): JsonModel
     {
         if (! $this->getRequest()->isPost()) {
-            return new JsonModel(['ok' => false]);
+            return new JsonModel(['ok' => false, 'success' => false]);
         }
         $data = $this->getRequest()->getPost()->toArray();
-        $ident = $data['uuid'] ?? ($data['id'] ?? null);
-        if (! $ident) {
-            return new JsonModel(['ok' => false]);
+        if (empty($data)) {
+            $data = json_decode((string) $this->getRequest()->getContent(), true) ?: [];
         }
-        $marcaJson = is_string($data['marca'] ?? null)
-            ? $data['marca']
-            : json_encode($data['marca'] ?? [], JSON_UNESCAPED_UNICODE);
+        $ident = $data['uuid'] ?? ($data['id'] ?? $this->params()->fromRoute('uuid'));
+        if (! $ident) {
+            return new JsonModel(['ok' => false, 'success' => false]);
+        }
+        if (is_string($data['marca'] ?? null)) {
+            $marcaJson = $data['marca'];
+        } elseif (is_array($data['marca'] ?? null)) {
+            $marcaJson = json_encode($data['marca'], JSON_UNESCAPED_UNICODE);
+        } else {
+            $titulo = $data['titulo'] ?? ($data['Titulo'] ?? ($data['nombre'] ?? 'Marca'));
+            $opciones = $data['opciones'] ?? ($data['valores'] ?? []);
+            $estilo = $data['estilo'] ?? array_fill(0, count((array) $opciones), 'success');
+            $marcaJson = json_encode([
+                'Titulo' => $titulo,
+                'nombre' => $titulo,
+                'opciones' => array_values((array) $opciones),
+                'valores' => array_values((array) $opciones),
+                'estilo' => array_values((array) $estilo),
+                'elegido' => $data['elegido'] ?? null,
+            ], JSON_UNESCAPED_UNICODE);
+        }
+        $formulario = ! empty($data['formulario']) ? 1 : 0;
+        $obligatorio = ! empty($data['obligatorio']) ? 1 : 0;
 
         $ok = ctype_digit((string) $ident)
-            ? $this->dbWrite('UPDATE mod_gestion_marcas SET marca = ?, updated_at = NOW() WHERE id = ?', [$marcaJson, (int) $ident])
-            : $this->dbWrite('UPDATE mod_gestion_marcas SET marca = ?, updated_at = NOW() WHERE uuid = ?', [$marcaJson, $ident]);
+            ? $this->dbWrite('UPDATE mod_gestion_marcas SET marca = ?, formulario = ?, obligatorio = ?, updated_at = NOW() WHERE id = ?', [$marcaJson, $formulario, $obligatorio, (int) $ident])
+            : $this->dbWrite('UPDATE mod_gestion_marcas SET marca = ?, formulario = ?, obligatorio = ?, updated_at = NOW() WHERE uuid = ?', [$marcaJson, $formulario, $obligatorio, $ident]);
 
-        return new JsonModel(['ok' => (bool) $ok]);
+        return new JsonModel(['ok' => (bool) $ok, 'success' => (bool) $ok]);
     }
 
     // =================== HELPERS ===================

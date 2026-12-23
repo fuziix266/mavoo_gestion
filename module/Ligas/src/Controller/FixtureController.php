@@ -551,9 +551,11 @@ class FixtureController extends AbstractActionController
         if ($catUuid === '') {
             return new JsonModel(['ok' => false, 'success' => false, 'error' => 'categoria_uuid requerido']);
         }
+        $cat = $this->fetchOne('SELECT id, mod_evento_id, partidos, variables FROM mod_gestion_categorias WHERE uuid = ? LIMIT 1', [$catUuid]);
         $rows = $this->dbQuery(
             'SELECT n.uuid, n.orden, n.rankingt_auto, n.rankingt_manual,
-                    GROUP_CONCAT(nd.name ORDER BY nd.id SEPARATOR " / ") AS pareja_nombre
+                    GROUP_CONCAT(nd.name ORDER BY nd.id SEPARATOR " / ") AS pareja_nombre,
+                    GROUP_CONCAT(nd.name ORDER BY nd.id SEPARATOR "\n") AS pareja_lineas
                FROM mod_gestion_nominas n
                LEFT JOIN mod_gestion_nominas_detalles nd ON nd.mod_gestion_nomina_uuid = n.uuid AND nd.activo = 1
               WHERE n.mod_gestion_categoria_uuid = ?
@@ -562,7 +564,197 @@ class FixtureController extends AbstractActionController
             [$catUuid]
         );
 
-        return new JsonModel(['ok' => true, 'success' => true, 'nominas' => $rows, 'grupos' => [], 'eliminatorias' => []]);
+        $nominasMap = [];
+        foreach ($rows as $r) {
+            $nominasMap[(string) $r['orden']] = $r;
+        }
+
+        $grupos = [];
+        $eliminatorias = [];
+
+        if ($cat) {
+            $catId = (int) $cat['id'];
+            $eventoId = (int) $cat['mod_evento_id'];
+            $partidos = json_decode((string) ($cat['partidos'] ?? '[]'), true) ?: [];
+            $variables = json_decode((string) ($cat['variables'] ?? '[]'), true) ?: [];
+
+            $prog = $this->fetchOne('SELECT fixture, duelos FROM mod_gestion_fixture_prog WHERE mod_evento_id = ? LIMIT 1', [$eventoId]);
+            $fixture = $prog ? (json_decode((string) ($prog['fixture'] ?? '[]'), true) ?: []) : [];
+            $duelosList = $prog ? (json_decode((string) ($prog['duelos'] ?? '[]'), true) ?: []) : [];
+
+            $duelosByIdx = [];
+            foreach ($duelosList as $d) {
+                if ((int) ($d['categoria_id'] ?? 0) === $catId) {
+                    $duelosByIdx[(int) ($d['partido_idx'] ?? 0)] = $d;
+                }
+            }
+
+            $fechaByIdx = [];
+            foreach ($fixture as $sedeBlocks) {
+                if (! is_array($sedeBlocks)) {
+                    continue;
+                }
+                foreach ($sedeBlocks as $bloqueKey => $canchas) {
+                    if (! is_array($canchas)) {
+                        continue;
+                    }
+                    foreach ($canchas as $canchaKey => $slot) {
+                        if (is_array($slot) && (int) ($slot['categoria_id'] ?? 0) === $catId) {
+                            $fechaByIdx[(int) ($slot['partido_idx'] ?? 0)] = substr((string) $bloqueKey, 0, 16) . ' (Cancha ' . $canchaKey . ')';
+                        }
+                    }
+                }
+            }
+
+            $formatPareja = static function ($key) use ($nominasMap, $variables): string {
+                $resolved = $variables[(string) $key] ?? $key;
+                if (is_numeric($resolved) && isset($nominasMap[(string) $resolved])) {
+                    $lineas = trim((string) ($nominasMap[(string) $resolved]['pareja_lineas'] ?? ''));
+
+                    return 'Pareja ' . $resolved . ($lineas !== '' ? "\n" . $lineas : '');
+                }
+
+                return (string) $resolved;
+            };
+
+            $stats = [];
+            $ensureStat = static function (string $letra, $orden) use (&$stats, $nominasMap): void {
+                if (! isset($stats[$letra][(string) $orden])) {
+                    $nRow = $nominasMap[(string) $orden] ?? null;
+                    $lineas = $nRow ? trim((string) ($nRow['pareja_lineas'] ?? '')) : '';
+                    $rank = $nRow ? (int) ($nRow['rankingt_manual'] ?: ($nRow['rankingt_auto'] ?: 0)) : 0;
+                    $stats[$letra][(string) $orden] = [
+                        'orden' => (int) $orden,
+                        'nombre' => 'Pareja ' . $orden . ($lineas !== '' ? "\n" . $lineas : ''),
+                        'puntos' => 0,
+                        'sets_w' => 0,
+                        'sets_l' => 0,
+                        'juegos_w' => 0,
+                        'juegos_l' => 0,
+                        'ranking' => $rank,
+                    ];
+                }
+            };
+
+            $noJugado = function_exists('__') ? __('deporte_padel.no_jugado') : 'No jugado';
+
+            foreach ($partidos as $idx => $p) {
+                $pIdx = $idx + 1;
+                $fase = strtoupper((string) ($p['fase'] ?? 'GRUPOS'));
+                $letra = (string) ($p['letra'] ?? 'A');
+                $pA = $variables[(string) ($p['parejaA'] ?? '')] ?? ($p['parejaA'] ?? '');
+                $pB = $variables[(string) ($p['parejaB'] ?? '')] ?? ($p['parejaB'] ?? '');
+                $duelo = $duelosByIdx[$pIdx] ?? null;
+
+                $resultadoStr = $noJugado;
+                if ($duelo && (! empty($duelo['ganador']) || ! empty($duelo['wo']) || ! empty($duelo['descalificado']) || ! empty($duelo['sets']))) {
+                    $setLines = [];
+                    foreach ((array) ($duelo['sets'] ?? []) as $s) {
+                        if (is_array($s) && count($s) >= 2 && $s[0] !== '' && $s[1] !== '' && $s[0] !== null && $s[1] !== null) {
+                            $setLines[] = ((int) $s[0]) . '-' . ((int) $s[1]);
+                        }
+                    }
+                    if (! empty($setLines)) {
+                        $resultadoStr = implode("\n", $setLines);
+                    } elseif (! empty($duelo['wo'])) {
+                        $resultadoStr = 'W.O.';
+                    } elseif (! empty($duelo['descalificado'])) {
+                        $resultadoStr = 'DESC.';
+                    }
+                }
+
+                $partidoItem = [
+                    'index' => $pIdx,
+                    'nombreA' => $formatPareja($p['parejaA'] ?? ''),
+                    'nombreB' => $formatPareja($p['parejaB'] ?? ''),
+                    'resultado' => $resultadoStr,
+                    'fecha' => $fechaByIdx[$pIdx] ?? 'Sin programar',
+                ];
+
+                if ($fase === 'GRUPOS') {
+                    if (! isset($grupos[$letra])) {
+                        $grupos[$letra] = ['posiciones' => [], 'partidos' => []];
+                    }
+                    $grupos[$letra]['partidos'][] = $partidoItem;
+                    if (is_numeric($pA)) {
+                        $ensureStat($letra, $pA);
+                    }
+                    if (is_numeric($pB)) {
+                        $ensureStat($letra, $pB);
+                    }
+                    if ($duelo && is_numeric($pA) && is_numeric($pB)) {
+                        $ganador = (string) ($duelo['ganador'] ?? '');
+                        if ($ganador === 'parejaA') {
+                            $stats[$letra][(string) $pA]['puntos'] += 3;
+                        } elseif ($ganador === 'parejaB') {
+                            $stats[$letra][(string) $pB]['puntos'] += 3;
+                        }
+                        foreach ((array) ($duelo['sets'] ?? []) as $s) {
+                            if (is_array($s) && count($s) >= 2 && $s[0] !== null && $s[1] !== null && $s[0] !== '' && $s[1] !== '') {
+                                $a = (int) $s[0];
+                                $b = (int) $s[1];
+                                $stats[$letra][(string) $pA]['juegos_w'] += $a;
+                                $stats[$letra][(string) $pA]['juegos_l'] += $b;
+                                $stats[$letra][(string) $pB]['juegos_w'] += $b;
+                                $stats[$letra][(string) $pB]['juegos_l'] += $a;
+                                if ($a > $b) {
+                                    $stats[$letra][(string) $pA]['sets_w']++;
+                                    $stats[$letra][(string) $pB]['sets_l']++;
+                                } elseif ($b > $a) {
+                                    $stats[$letra][(string) $pB]['sets_w']++;
+                                    $stats[$letra][(string) $pA]['sets_l']++;
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    $eliminatorias[$fase][] = $partidoItem;
+                }
+            }
+
+            foreach ($stats as $letra => $parejasStats) {
+                $list = array_values($parejasStats);
+                usort($list, static function ($a, $b) {
+                    if ($b['puntos'] !== $a['puntos']) {
+                        return $b['puntos'] <=> $a['puntos'];
+                    }
+                    $diffSetsA = $a['sets_w'] - $a['sets_l'];
+                    $diffSetsB = $b['sets_w'] - $b['sets_l'];
+                    if ($diffSetsB !== $diffSetsA) {
+                        return $diffSetsB <=> $diffSetsA;
+                    }
+                    $diffJuegosA = $a['juegos_w'] - $a['juegos_l'];
+                    $diffJuegosB = $b['juegos_w'] - $b['juegos_l'];
+                    if ($diffJuegosB !== $diffJuegosA) {
+                        return $diffJuegosB <=> $diffJuegosA;
+                    }
+
+                    return $b['ranking'] <=> $a['ranking'];
+                });
+                $posiciones = [];
+                foreach ($list as $posIdx => $st) {
+                    $posiciones[] = [
+                        'orden' => $st['orden'],
+                        'nombre' => $st['nombre'],
+                        'puntos' => $st['puntos'],
+                        'sets' => ($st['sets_w'] - $st['sets_l']) . ' (' . $st['sets_w'] . '-' . $st['sets_l'] . ')',
+                        'juegos' => ($st['juegos_w'] - $st['juegos_l']) . ' (' . $st['juegos_w'] . '-' . $st['juegos_l'] . ')',
+                        'ranking' => $st['ranking'],
+                        'lista' => $posIdx + 1,
+                        'criterio' => 'puntos',
+                    ];
+                }
+                $grupos[$letra]['posiciones'] = $posiciones;
+            }
+        }
+
+        return new JsonModel([
+            'ok' => true,
+            'success' => true,
+            'nominas' => $rows,
+            'grupos' => $grupos,
+            'eliminatorias' => $eliminatorias,
+        ]);
     }
 
     public function categoriasAction(): JsonModel
@@ -600,12 +792,16 @@ class FixtureController extends AbstractActionController
             return new JsonModel(['ok' => false, 'success' => false, 'error' => 'Faltan datos']);
         }
 
+        $bloqueKey = strlen($bloque) === 16 ? $bloque . ':00' : $bloque;
         $prog = $this->fetchOne('SELECT id, fixture FROM mod_gestion_fixture_prog WHERE mod_evento_id = ? LIMIT 1', [$eventoId]);
         $fixture = $prog ? (json_decode((string) ($prog['fixture'] ?? '[]'), true) ?: []) : [];
-        $fixture[] = [
-            'sede_id' => $sedeId,
-            'bloque' => $bloque,
-            'cancha' => $cancha,
+        if (! isset($fixture[(string) $sedeId]) || ! is_array($fixture[(string) $sedeId])) {
+            $fixture[(string) $sedeId] = [];
+        }
+        if (! isset($fixture[(string) $sedeId][$bloqueKey]) || ! is_array($fixture[(string) $sedeId][$bloqueKey])) {
+            $fixture[(string) $sedeId][$bloqueKey] = [];
+        }
+        $fixture[(string) $sedeId][$bloqueKey][(string) $cancha] = [
             'categoria_id' => $catId,
             'partido_idx' => $partidoIdx,
         ];
@@ -659,25 +855,83 @@ class FixtureController extends AbstractActionController
         $eventoId = (int) ($data['evento_id'] ?? 0);
         $catId = (int) ($data['categoria_id'] ?? 0);
         $partidoIdx = (int) ($data['partido_idx'] ?? 0);
-        $nuevaSede = (int) ($data['nueva_sede_id'] ?? ($data['sede_id'] ?? 0));
-        $nuevoBloque = (string) ($data['nuevo_bloque'] ?? ($data['bloque'] ?? ''));
-        $nuevaCancha = (string) ($data['nueva_cancha'] ?? ($data['cancha'] ?? ''));
+        $oldSede = (string) ($data['sede_id'] ?? '');
+        $oldBloque = (string) ($data['bloque'] ?? '');
+        $oldCancha = (string) ($data['cancha'] ?? '');
+        $nuevaSede = (string) ($data['nueva_sede_id'] ?? $oldSede);
+        $nuevoBloqueRaw = (string) ($data['nuevo_bloque'] ?? $oldBloque);
+        $nuevoBloque = strlen($nuevoBloqueRaw) === 16 ? $nuevoBloqueRaw . ':00' : $nuevoBloqueRaw;
+        $nuevaCancha = (string) ($data['nueva_cancha'] ?? $oldCancha);
 
         $prog = $this->fetchOne('SELECT id, fixture FROM mod_gestion_fixture_prog WHERE mod_evento_id = ? LIMIT 1', [$eventoId]);
         if (! $prog) {
             return new JsonModel(['ok' => false, 'success' => false, 'error' => 'Fixture no encontrado']);
         }
         $fixture = json_decode((string) ($prog['fixture'] ?? '[]'), true) ?: [];
-        foreach ($fixture as &$slot) {
-            if ((int) ($slot['categoria_id'] ?? 0) === $catId && (int) ($slot['partido_idx'] ?? 0) === $partidoIdx) {
-                $slot['sede_id'] = $nuevaSede;
-                $slot['bloque'] = $nuevoBloque;
-                $slot['cancha'] = $nuevaCancha;
-                break;
+
+        $matchData = null;
+        $foundSede = null;
+        $foundBloque = null;
+        $foundCancha = null;
+
+        // Buscar primero en el slot origen exacto (con o sin :00), luego en todo el fixture por categoria_id + partido_idx
+        foreach ([$oldBloque, $oldBloque . ':00'] as $candBloque) {
+            if ($oldSede !== '' && $oldCancha !== '' && isset($fixture[$oldSede][$candBloque][$oldCancha])) {
+                $slot = $fixture[$oldSede][$candBloque][$oldCancha];
+                if ((int) ($slot['categoria_id'] ?? 0) === $catId && (int) ($slot['partido_idx'] ?? 0) === $partidoIdx) {
+                    $matchData = $slot;
+                    $foundSede = $oldSede;
+                    $foundBloque = $candBloque;
+                    $foundCancha = $oldCancha;
+                    break;
+                }
             }
         }
-        unset($slot);
-        $ok = $this->dbWrite('UPDATE mod_gestion_fixture_prog SET fixture = ?, updated_at = NOW() WHERE id = ?', [json_encode($fixture, JSON_UNESCAPED_UNICODE), (int) $prog['id']]);
+        if ($matchData === null) {
+            foreach ($fixture as $sKey => $bloques) {
+                if (! is_array($bloques)) {
+                    continue;
+                }
+                foreach ($bloques as $bKey => $canchas) {
+                    if (! is_array($canchas)) {
+                        continue;
+                    }
+                    foreach ($canchas as $cKey => $slot) {
+                        if (is_array($slot) && (int) ($slot['categoria_id'] ?? 0) === $catId && (int) ($slot['partido_idx'] ?? 0) === $partidoIdx) {
+                            $matchData = $slot;
+                            $foundSede = (string) $sKey;
+                            $foundBloque = (string) $bKey;
+                            $foundCancha = (string) $cKey;
+                            break 3;
+                        }
+                    }
+                }
+            }
+        }
+
+        if ($matchData === null) {
+            return new JsonModel(['ok' => false, 'success' => false, 'error' => 'Partido no encontrado en el fixture']);
+        }
+        if (isset($fixture[$nuevaSede][$nuevoBloque][$nuevaCancha]) || isset($fixture[$nuevaSede][$nuevoBloqueRaw][$nuevaCancha])) {
+            return new JsonModel(['ok' => false, 'success' => false, 'error' => 'La casilla destino ya está ocupada']);
+        }
+
+        unset($fixture[$foundSede][$foundBloque][$foundCancha]);
+        if (empty($fixture[$foundSede][$foundBloque])) {
+            unset($fixture[$foundSede][$foundBloque]);
+        }
+        if (! isset($fixture[$nuevaSede]) || ! is_array($fixture[$nuevaSede])) {
+            $fixture[$nuevaSede] = [];
+        }
+        if (! isset($fixture[$nuevaSede][$nuevoBloque]) || ! is_array($fixture[$nuevaSede][$nuevoBloque])) {
+            $fixture[$nuevaSede][$nuevoBloque] = [];
+        }
+        $fixture[$nuevaSede][$nuevoBloque][$nuevaCancha] = $matchData;
+
+        $ok = $this->dbWrite(
+            'UPDATE mod_gestion_fixture_prog SET fixture = ?, updated_at = NOW() WHERE id = ?',
+            [json_encode($fixture, JSON_UNESCAPED_UNICODE), (int) $prog['id']]
+        );
 
         return new JsonModel(['ok' => (bool) $ok, 'success' => (bool) $ok]);
     }
@@ -707,13 +961,52 @@ class FixtureController extends AbstractActionController
             }
         }
 
+        $parejaA = null;
+        $parejaB = null;
+        $parejaANombre = 'Pareja A';
+        $parejaBNombre = 'Pareja B';
+
+        $cat = $this->fetchOne('SELECT uuid, partidos, variables FROM mod_gestion_categorias WHERE id = ? LIMIT 1', [$catId]);
+        if ($cat) {
+            $partidos = json_decode((string) ($cat['partidos'] ?? '[]'), true) ?: [];
+            $variables = json_decode((string) ($cat['variables'] ?? '[]'), true) ?: [];
+            $partido = $partidos[$partidoIdx - 1] ?? null;
+            if ($partido) {
+                $parejaA = $variables[(string) ($partido['parejaA'] ?? '')] ?? ($partido['parejaA'] ?? null);
+                $parejaB = $variables[(string) ($partido['parejaB'] ?? '')] ?? ($partido['parejaB'] ?? null);
+
+                $noms = $this->dbQuery(
+                    'SELECT n.orden, GROUP_CONCAT(nd.name ORDER BY nd.id SEPARATOR ", ") AS nombres
+                       FROM mod_gestion_nominas n
+                       LEFT JOIN mod_gestion_nominas_detalles nd ON nd.mod_gestion_nomina_uuid = n.uuid AND nd.activo = 1
+                      WHERE n.mod_gestion_categoria_uuid = ?
+                      GROUP BY n.id',
+                    [$cat['uuid']]
+                );
+                $nomMap = [];
+                foreach ($noms as $nr) {
+                    $nomMap[(string) $nr['orden']] = trim((string) ($nr['nombres'] ?? ''));
+                }
+                if ($parejaA !== null && is_numeric($parejaA) && ! empty($nomMap[(string) $parejaA])) {
+                    $parejaANombre = 'Pareja ' . $parejaA . ', ' . $nomMap[(string) $parejaA];
+                } elseif ($parejaA !== null) {
+                    $parejaANombre = is_numeric($parejaA) ? 'Pareja ' . $parejaA : (string) $parejaA;
+                }
+                if ($parejaB !== null && is_numeric($parejaB) && ! empty($nomMap[(string) $parejaB])) {
+                    $parejaBNombre = 'Pareja ' . $parejaB . ', ' . $nomMap[(string) $parejaB];
+                } elseif ($parejaB !== null) {
+                    $parejaBNombre = is_numeric($parejaB) ? 'Pareja ' . $parejaB : (string) $parejaB;
+                }
+            }
+        }
+
         return new JsonModel([
             'ok' => true,
             'success' => true,
-            'parejaA' => null,
-            'parejaB' => null,
-            'parejaA_nombre' => 'Pareja A',
-            'parejaB_nombre' => 'Pareja B',
+            'parejaA' => $parejaA,
+            'parejaB' => $parejaB,
+            'parejaA_nombre' => $parejaANombre,
+            'parejaB_nombre' => $parejaBNombre,
             'duelo' => $duelo ?? ['categoria_id' => $catId, 'partido_idx' => $partidoIdx, 'sets' => [], 'hora_inicio' => null, 'hora_fin' => null],
         ]);
     }
@@ -727,14 +1020,56 @@ class FixtureController extends AbstractActionController
         $eventoId = (int) ($data['evento_id'] ?? 0);
         $catId = (int) ($data['categoria_id'] ?? 0);
         $partidoIdx = (int) ($data['partido_idx'] ?? 0);
-        $ganador = (string) ($data['ganador'] ?? '');
-        $wo = ! empty($data['wo']);
+        $ganador = trim((string) ($data['ganador'] ?? ''));
+        $wo = ! empty($data['wo']) ? $data['wo'] : null;
+        $descalificado = ! empty($data['descalificado']) ? $data['descalificado'] : null;
         $setsRaw = $data['sets'] ?? [];
-        $sets = is_string($setsRaw) ? (json_decode($setsRaw, true) ?: []) : (array) $setsRaw;
+        $setsDecoded = is_string($setsRaw) ? (json_decode($setsRaw, true) ?: []) : (array) $setsRaw;
+        $sets = [];
+        $setsA = 0;
+        $setsB = 0;
+        foreach ($setsDecoded as $s) {
+            if (is_array($s) && isset($s[0], $s[1]) && $s[0] !== '' && $s[1] !== '') {
+                $a = (int) $s[0];
+                $b = (int) $s[1];
+                $sets[] = [$a, $b];
+                if ($a > $b) {
+                    $setsA++;
+                } elseif ($b > $a) {
+                    $setsB++;
+                }
+            }
+        }
+
+        if ($ganador === '') {
+            if ($setsA > $setsB) {
+                $ganador = 'parejaA';
+            } elseif ($setsB > $setsA) {
+                $ganador = 'parejaB';
+            } elseif ($wo !== null || $descalificado !== null) {
+                $cat = $this->fetchOne('SELECT partidos, variables FROM mod_gestion_categorias WHERE id = ? LIMIT 1', [$catId]);
+                $partidos = $cat ? (json_decode((string) ($cat['partidos'] ?? '[]'), true) ?: []) : [];
+                $variables = $cat ? (json_decode((string) ($cat['variables'] ?? '[]'), true) ?: []) : [];
+                $p = $partidos[$partidoIdx - 1] ?? [];
+                $pA = (string) ($variables[(string) ($p['parejaA'] ?? '')] ?? ($p['parejaA'] ?? '1'));
+                $pB = (string) ($variables[(string) ($p['parejaB'] ?? '')] ?? ($p['parejaB'] ?? '2'));
+                $target = (string) ($wo ?? $descalificado);
+                if ($target === $pA || $target === '1' || $target === 'parejaA') {
+                    $ganador = 'parejaB';
+                } elseif ($target === $pB || $target === '2' || $target === 'parejaB') {
+                    $ganador = 'parejaA';
+                }
+            }
+        }
 
         if (! $eventoId || ! $catId || ! $partidoIdx) {
             return new JsonModel(['ok' => false, 'success' => false, 'error' => 'Datos requeridos']);
         }
+
+        $horaInicioIn = trim((string) ($data['hora_inicio'] ?? ''));
+        $horaFinIn = trim((string) ($data['hora_fin'] ?? ''));
+        $horaInicioNorm = $horaInicioIn !== '' ? str_replace('T', ' ', substr($horaInicioIn, 0, 16)) . ':00' : date('Y-m-d H:i:s');
+        $horaFinNorm = $horaFinIn !== '' ? str_replace('T', ' ', substr($horaFinIn, 0, 16)) . ':00' : date('Y-m-d H:i:s');
 
         $prog = $this->fetchOne('SELECT id, duelos FROM mod_gestion_fixture_prog WHERE mod_evento_id = ? LIMIT 1', [$eventoId]);
         $duelos = $prog ? (json_decode((string) ($prog['duelos'] ?? '[]'), true) ?: []) : [];
@@ -744,8 +1079,10 @@ class FixtureController extends AbstractActionController
                 $d['estado'] = 'finalizado';
                 $d['ganador'] = $ganador;
                 $d['wo'] = $wo;
+                $d['descalificado'] = $descalificado;
                 $d['sets'] = $sets;
-                $d['hora_fin'] = date('Y-m-d H:i:s');
+                $d['hora_inicio'] = $d['hora_inicio'] ?? $horaInicioNorm;
+                $d['hora_fin'] = $horaFinNorm;
                 $found = true;
                 break;
             }
@@ -758,8 +1095,10 @@ class FixtureController extends AbstractActionController
                 'estado' => 'finalizado',
                 'ganador' => $ganador,
                 'wo' => $wo,
+                'descalificado' => $descalificado,
                 'sets' => $sets,
-                'hora_fin' => date('Y-m-d H:i:s'),
+                'hora_inicio' => $horaInicioNorm,
+                'hora_fin' => $horaFinNorm,
             ];
         }
 

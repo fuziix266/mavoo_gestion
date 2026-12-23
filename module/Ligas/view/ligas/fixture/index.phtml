@@ -628,8 +628,8 @@ $categoriasRows = $this->categoriasRows ?? [];
                                                                     <i class="ti ti-player-play"></i>
                                                                 </button>
                                                             <?php endif; ?>
-                                                            <?php if($isIniciado && $puedePartir && !$hasResultado): ?>
-                                                                <button class="registrar-resultado" data-evento-id="<?= ($evento['id'] ?? '') ?>" data-sede-id="<?= $sede->id ?>" data-bloque="<?= $bloque ?>" data-cancha="<?= $i ?>" data-categoria-id="<?= $partido['categoria_id'] ?>" data-partido-idx="<?= $partido['partido_idx'] ?>" style="font-size: 16px; color: green; border: none; background: none; cursor: pointer;">
+                                                            <?php if($puedePartir && !$hasResultado): ?>
+                                                                <button class="registrar-resultado" data-evento-id="<?= ($evento['id'] ?? '') ?>" data-sede-id="<?= $sede->id ?>" data-bloque="<?= $bloque ?>" data-cancha="<?= $i ?>" data-categoria-id="<?= $partido['categoria_id'] ?>" data-partido-idx="<?= $partido['partido_idx'] ?>" style="font-size: 16px; color: green; border: none; background: none; cursor: pointer; <?= $isIniciado ? '' : 'display: none;' ?>">
                                                                     <i class="ti ti-square-rounded-check-filled"></i>
                                                                 </button>
                                                             <?php endif; ?>
@@ -797,7 +797,10 @@ $categoriasRows = $this->categoriasRows ?? [];
                         body: new FormData(this),
                         headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
                     })
-                    .then(r => r.json())
+                    .then(r => {
+                        if (!r.ok) throw new Error('HTTP ' + r.status);
+                        return r.json();
+                    })
                     .then(data => {
                         if (data.ok || data.success) {
                             location.reload();
@@ -823,7 +826,10 @@ $categoriasRows = $this->categoriasRows ?? [];
                         'Accept': 'application/json'
                     }
                 })
-                .then(response => response.json())
+                .then(response => {
+                    if (!response.ok) throw new Error('HTTP ' + response.status);
+                    return response.json();
+                })
                 .then(data => {
                     fixtureTableBody.innerHTML = '';
                     (Array.isArray(data.data) ? data.data : []).forEach(row => {
@@ -979,7 +985,7 @@ $categoriasRows = $this->categoriasRows ?? [];
                     },
                     error: function(xhr) {
                         console.error('<?= __('deporte_padel.error_ajax') ?>:', xhr.responseJSON, 'Status:', xhr.status, 'StatusText:', xhr.statusText);
-                        alert('<?= __('deporte_padel.error_cargar_ranking') ?>: ' + (xhr.responseJSON?.error || '<?= __('deporte_padel.error_desconocido') ?>'));
+                        alert('<?= __('deporte_padel.error_cargar_ranking') ?>: ' + (xhr.responseJSON?.error || xhr.statusText || '<?= __('deporte_padel.error_desconocido') ?>'));
                     }
                 });
             });
@@ -1008,7 +1014,7 @@ $categoriasRows = $this->categoriasRows ?? [];
                         }
                     },
                     error: function(xhr) {
-                        alert('<?= __('deporte_padel.error_cargar_categorias') ?>: ' + xhr.responseJSON.error);
+                        alert('<?= __('deporte_padel.error_cargar_categorias') ?>: ' + (xhr.responseJSON?.error || xhr.statusText || 'Error'));
                     }
                 });
                 $('#agregarPartidoBtn').off('click').on('click', function() {
@@ -1038,7 +1044,7 @@ $categoriasRows = $this->categoriasRows ?? [];
                             }
                         },
                         error: function(xhr) {
-                            alert('<?= __('deporte_padel.error_agregar_partido') ?>: ' + xhr.responseJSON.error);
+                            alert('<?= __('deporte_padel.error_agregar_partido') ?>: ' + (xhr.responseJSON?.error || xhr.statusText || 'Error'));
                         }
                     });
                 });
@@ -1062,7 +1068,7 @@ $categoriasRows = $this->categoriasRows ?? [];
                             }
                         },
                         error: function(xhr) {
-                            alert('<?= __('deporte_padel.error_cargar_partidos') ?>: ' + xhr.responseJSON.error);
+                            alert('<?= __('deporte_padel.error_cargar_partidos') ?>: ' + (xhr.responseJSON?.error || xhr.statusText || 'Error'));
                         }
                     });
                 }
@@ -1116,7 +1122,7 @@ $categoriasRows = $this->categoriasRows ?? [];
                         }
                     },
                     error: function(xhr) {
-                        alert('<?= __('deporte_padel.error_validar_movimiento') ?>: ' + xhr.responseJSON.error);
+                        alert('<?= __('deporte_padel.error_validar_movimiento') ?>: ' + (xhr.responseJSON?.error || xhr.statusText || 'Error'));
                     }
                 });
             });
@@ -1144,7 +1150,7 @@ $categoriasRows = $this->categoriasRows ?? [];
                         }
                     },
                     error: function(xhr) {
-                        alert('<?= __('deporte_padel.error_mover_partido') ?>: ' + xhr.responseJSON.error);
+                        alert('<?= __('deporte_padel.error_mover_partido') ?>: ' + (xhr.responseJSON?.error || xhr.statusText || 'Error'));
                     }
                 });
             }
@@ -1179,7 +1185,7 @@ $categoriasRows = $this->categoriasRows ?? [];
                         }
                     },
                     error: function(xhr) {
-                        alert('<?= __('deporte_padel.error_iniciar_partido') ?>: ' + xhr.responseJSON.error);
+                        alert('<?= __('deporte_padel.error_iniciar_partido') ?>: ' + (xhr.responseJSON?.error || xhr.statusText || 'Error'));
                     }
                 });
             });
@@ -1246,10 +1252,14 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                     $('#horaFin').val(now);
                 }
                 cerrarCargando();
+            } else {
+                cerrarCargando();
+                alert('<?= __('deporte_padel.error') ?>: ' + (response.error || '<?= __('deporte_padel.error_cargar_duelo') ?>'));
             }
         },
         error: function(xhr) {
-            alert('<?= __('deporte_padel.error_cargar_duelo') ?>: ' + xhr.responseJSON.error);
+            cerrarCargando();
+            alert('<?= __('deporte_padel.error_cargar_duelo') ?>: ' + (xhr.responseJSON?.error || xhr.statusText || 'Error'));
         }
     });
     $('#guardarResultadoBtn').off('click').on('click', function() {
@@ -1265,6 +1275,7 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                 const a = parseInt(scoreA);
                 const b = parseInt(scoreB);
                 if (a === b) {
+                    cerrarCargando();
                     alert(`<?= __('deporte_padel.set') ?> ${i} <?= __('deporte_padel.no_puntajes_iguales') ?>`);
                     return;
                 }
@@ -1303,7 +1314,8 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                 cerrarCargando();
             },
             error: function(xhr) {
-                alert('<?= __('deporte_padel.error_guardar_resultado') ?>: ' + xhr.responseJSON.error);
+                cerrarCargando();
+                alert('<?= __('deporte_padel.error_guardar_resultado') ?>: ' + (xhr.responseJSON?.error || xhr.statusText || 'Error'));
             }
         });
     });
@@ -1328,6 +1340,7 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                         const isBloqueado = this.querySelector('i').classList.contains('ti-lock');
                         const accion = isBloqueado ? 'desbloquear' : 'bloquear';
                         if (!eventoId) {
+                            cerrarCargando();
                             console.error('<?= __('deporte_padel.evento_id_no_definido') ?>');
                             return;
                         }
@@ -1339,7 +1352,7 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                             },
                             body: JSON.stringify({ sede_id: sedeId, evento_id: eventoId, bloque: bloque, cancha: cancha, accion: accion })
                         })
-                        .then(response => response.json())
+                        .then(response => { if (!response.ok) throw new Error('HTTP ' + response.status); return response.json(); })
                         .then(data => {
                             if (data.success) {
                                 this.querySelector('i').className = 'ti ti-lock' + (accion === 'bloquear' ? '' : '-open');
@@ -1347,11 +1360,16 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                                 this.parentElement.style.backgroundColor = accion === 'bloquear' ? '#f9e3e3' : '';
                                 cerrarCargando();
                             } else {
+                                cerrarCargando();
                                 console.error('<?= __('deporte_padel.error_respuesta') ?>:', data.error);
-                                alert(data.error);
+                                alert(data.error || '<?= __('deporte_padel.error') ?>');
                             }
                         })
-                        .catch(error => console.error('<?= __('deporte_padel.error_solicitud') ?>:', error));
+                        .catch(error => {
+                            cerrarCargando();
+                            console.error('<?= __('deporte_padel.error_solicitud') ?>:', error);
+                            alert('<?= __('deporte_padel.error_solicitud') ?>');
+                        });
                     });
                 });
                 document.querySelectorAll('.bloquear-fila[data-sede-id="<?= $sede->id ?>"]').forEach(button => {
@@ -1362,6 +1380,7 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                         const bloque = this.getAttribute('data-bloque');
                         const totalCanchas = totalCanchas_<?= $sede->id ?>;
                         if (!eventoId) {
+                            cerrarCargando();
                             console.error('<?= __('deporte_padel.evento_id_no_definido') ?>');
                             return;
                         }
@@ -1373,7 +1392,7 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                             },
                             body: JSON.stringify({ sede_id: sedeId, evento_id: eventoId, bloque: bloque, accion: 'bloquear_fila', total_canchas: totalCanchas })
                         })
-                        .then(response => response.json())
+                        .then(response => { if (!response.ok) throw new Error('HTTP ' + response.status); return response.json(); })
                         .then(data => {
                             if (data.success) {
                                 const row = button.closest('tr');
@@ -1384,11 +1403,16 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                                 });
                                 cerrarCargando();
                             } else {
+                                cerrarCargando();
                                 console.error('<?= __('deporte_padel.error_respuesta') ?>:', data.error);
-                                alert(data.error);
+                                alert(data.error || '<?= __('deporte_padel.error') ?>');
                             }
                         })
-                        .catch(error => console.error('<?= __('deporte_padel.error_solicitud') ?>:', error));
+                        .catch(error => {
+                            cerrarCargando();
+                            console.error('<?= __('deporte_padel.error_solicitud') ?>:', error);
+                            alert('<?= __('deporte_padel.error_solicitud') ?>');
+                        });
                     });
                 });
                 document.querySelectorAll('.desbloquear-fila[data-sede-id="<?= $sede->id ?>"]').forEach(button => {
@@ -1398,6 +1422,7 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                         const eventoId = this.getAttribute('data-evento-id');
                         const bloque = this.getAttribute('data-bloque');
                         if (!eventoId) {
+                            cerrarCargando();
                             console.error('<?= __('deporte_padel.evento_id_no_definido') ?>');
                             return;
                         }
@@ -1409,7 +1434,7 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                             },
                             body: JSON.stringify({ sede_id: sedeId, evento_id: eventoId, bloque: bloque, accion: 'desbloquear_fila' })
                         })
-                        .then(response => response.json())
+                        .then(response => { if (!response.ok) throw new Error('HTTP ' + response.status); return response.json(); })
                         .then(data => {
                             if (data.success) {
                                 const row = button.closest('tr');
@@ -1420,11 +1445,16 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                                 });
                                 cerrarCargando();
                             } else {
+                                cerrarCargando();
                                 console.error('<?= __('deporte_padel.error_respuesta') ?>:', data.error);
-                                alert(data.error);
+                                alert(data.error || '<?= __('deporte_padel.error') ?>');
                             }
                         })
-                        .catch(error => console.error('<?= __('deporte_padel.error_solicitud') ?>:', error));
+                        .catch(error => {
+                            cerrarCargando();
+                            console.error('<?= __('deporte_padel.error_solicitud') ?>:', error);
+                            alert('<?= __('deporte_padel.error_solicitud') ?>');
+                        });
                     });
                 });
                 document.querySelectorAll('.bloquear-columna[data-sede-id="<?= $sede->id ?>"]').forEach(button => {
@@ -1435,6 +1465,7 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                         const cancha = this.getAttribute('data-cancha');
                         const bloques = bloques_<?= $sede->id ?>;
                         if (!eventoId) {
+                            cerrarCargando();
                             console.error('<?= __('deporte_padel.evento_id_no_definido') ?>');
                             return;
                         }
@@ -1446,7 +1477,7 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                             },
                             body: JSON.stringify({ sede_id: sedeId, evento_id: eventoId, cancha: cancha, accion: 'bloquear_columna', bloques: bloques })
                         })
-                        .then(response => response.json())
+                        .then(response => { if (!response.ok) throw new Error('HTTP ' + response.status); return response.json(); })
                         .then(data => {
                             if (data.success) {
                                 document.querySelectorAll(`.toggle-bloqueo[data-sede-id="${sedeId}"][data-cancha="${cancha}"]`).forEach(btn => {
@@ -1456,11 +1487,16 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                                 });
                                 cerrarCargando();
                             } else {
+                                cerrarCargando();
                                 console.error('<?= __('deporte_padel.error_respuesta') ?>:', data.error);
-                                alert(data.error);
+                                alert(data.error || '<?= __('deporte_padel.error') ?>');
                             }
                         })
-                        .catch(error => console.error('<?= __('deporte_padel.error_solicitud') ?>:', error));
+                        .catch(error => {
+                            cerrarCargando();
+                            console.error('<?= __('deporte_padel.error_solicitud') ?>:', error);
+                            alert('<?= __('deporte_padel.error_solicitud') ?>');
+                        });
                     });
                 });
                 document.querySelectorAll('.desbloquear-columna[data-sede-id="<?= $sede->id ?>"]').forEach(button => {
@@ -1471,6 +1507,7 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                         const cancha = this.getAttribute('data-cancha');
                         const bloques = bloques_<?= $sede->id ?>;
                         if (!eventoId) {
+                            cerrarCargando();
                             console.error('<?= __('deporte_padel.evento_id_no_definido') ?>');
                             return;
                         }
@@ -1482,7 +1519,7 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                             },
                             body: JSON.stringify({ sede_id: sedeId, evento_id: eventoId, cancha: cancha, accion: 'desbloquear_columna', bloques: bloques })
                         })
-                        .then(response => response.json())
+                        .then(response => { if (!response.ok) throw new Error('HTTP ' + response.status); return response.json(); })
                         .then(data => {
                             if (data.success) {
                                 document.querySelectorAll(`.toggle-bloqueo[data-sede-id="${sedeId}"][data-cancha="${cancha}"]`).forEach(btn => {
@@ -1492,11 +1529,16 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                                 });
                                 cerrarCargando();
                             } else {
+                                cerrarCargando();
                                 console.error('<?= __('deporte_padel.error_respuesta') ?>:', data.error);
-                                alert(data.error);
+                                alert(data.error || '<?= __('deporte_padel.error') ?>');
                             }
                         })
-                        .catch(error => console.error('<?= __('deporte_padel.error_solicitud') ?>:', error));
+                        .catch(error => {
+                            cerrarCargando();
+                            console.error('<?= __('deporte_padel.error_solicitud') ?>:', error);
+                            alert('<?= __('deporte_padel.error_solicitud') ?>');
+                        });
                     });
                 });
                 document.querySelectorAll('.bloquear-todos[data-sede-id="<?= $sede->id ?>"], .desbloquear-todos[data-sede-id="<?= $sede->id ?>"]').forEach(button => {
@@ -1508,6 +1550,7 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                         const totalCanchas = totalCanchas_<?= $sede->id ?>;
                         const accion = this.classList.contains('bloquear-todos') ? 'bloquear_todos' : 'desbloquear_todos';
                         if (!eventoId) {
+                            cerrarCargando();
                             console.error('<?= __('deporte_padel.evento_id_no_definido') ?>');
                             return;
                         }
@@ -1519,7 +1562,7 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                             },
                             body: JSON.stringify({ sede_id: sedeId, evento_id: eventoId, accion: accion, bloques: bloques, total_canchas: totalCanchas })
                         })
-                        .then(response => response.json())
+                        .then(response => { if (!response.ok) throw new Error('HTTP ' + response.status); return response.json(); })
                         .then(data => {
                             if (data.success) {
                                 document.querySelectorAll(`.toggle-bloqueo[data-sede-id="${sedeId}"]`).forEach(btn => {
@@ -1529,11 +1572,16 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                                 });
                                 cerrarCargando();
                             } else {
+                                cerrarCargando();
                                 console.error('<?= __('deporte_padel.error_respuesta') ?>:', data.error);
-                                alert(data.error);
+                                alert(data.error || '<?= __('deporte_padel.error') ?>');
                             }
                         })
-                        .catch(error => console.error('<?= __('deporte_padel.error_solicitud') ?>:', error));
+                        .catch(error => {
+                            cerrarCargando();
+                            console.error('<?= __('deporte_padel.error_solicitud') ?>:', error);
+                            alert('<?= __('deporte_padel.error_solicitud') ?>');
+                        });
                     });
                 });
             <?php endforeach; endif; ?>
@@ -1550,17 +1598,17 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                         },
                         body: JSON.stringify({ evento_id: eventoId })
                     })
-                    .then(response => response.json())
+                    .then(response => { if (!response.ok) throw new Error('HTTP ' + response.status); return response.json(); })
                     .then(data => {
                         if (data.success) {
                             location.reload();
                         } else {
                             cerrarCargando();
                             console.error('<?= __('deporte_padel.error_respuesta') ?>:', data.error);
-                            alert(data.error);
+                            alert(data.error || '<?= __('deporte_padel.error') ?>');
                         }
                     })
-                    .catch(error => { cerrarCargando(); console.error('<?= __('deporte_padel.error_solicitud') ?>:', error); });
+                    .catch(error => { cerrarCargando(); console.error('<?= __('deporte_padel.error_solicitud') ?>:', error); alert('<?= __('deporte_padel.error_solicitud') ?>'); });
                 });
             });
             document.querySelectorAll('.programar-eliminatorias').forEach(button => {
@@ -1575,17 +1623,17 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                         },
                         body: JSON.stringify({ evento_id: eventoId })
                     })
-                    .then(response => response.json())
+                    .then(response => { if (!response.ok) throw new Error('HTTP ' + response.status); return response.json(); })
                     .then(data => {
                         if (data.success) {
                             location.reload();
                         } else {
                             cerrarCargando();
                             console.error('<?= __('deporte_padel.error_respuesta') ?>:', data.error);
-                            alert(data.error);
+                            alert(data.error || '<?= __('deporte_padel.error') ?>');
                         }
                     })
-                    .catch(error => { cerrarCargando(); console.error('<?= __('deporte_padel.error_solicitud') ?>:', error); });
+                    .catch(error => { cerrarCargando(); console.error('<?= __('deporte_padel.error_solicitud') ?>:', error); alert('<?= __('deporte_padel.error_solicitud') ?>'); });
                 });
             });
             document.querySelectorAll('.reset').forEach(button => {
@@ -1600,17 +1648,17 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                         },
                         body: JSON.stringify({ evento_id: eventoId })
                     })
-                    .then(response => response.json())
+                    .then(response => { if (!response.ok) throw new Error('HTTP ' + response.status); return response.json(); })
                     .then(data => {
                         if (data.success) {
                             location.reload();
                         } else {
                             cerrarCargando();
                             console.error('<?= __('deporte_padel.error_respuesta') ?>:', data.error);
-                            alert(data.error);
+                            alert(data.error || '<?= __('deporte_padel.error') ?>');
                         }
                     })
-                    .catch(error => { cerrarCargando(); console.error('<?= __('deporte_padel.error_solicitud') ?>:', error); });
+                    .catch(error => { cerrarCargando(); console.error('<?= __('deporte_padel.error_solicitud') ?>:', error); alert('<?= __('deporte_padel.error_solicitud') ?>'); });
                 });
             });
             document.querySelectorAll('.reset-total').forEach(button => {
@@ -1625,17 +1673,17 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                         },
                         body: JSON.stringify({ evento_id: eventoId })
                     })
-                    .then(response => response.json())
+                    .then(response => { if (!response.ok) throw new Error('HTTP ' + response.status); return response.json(); })
                     .then(data => {
                         if (data.success) {
                             location.reload();
                         } else {
                             cerrarCargando();
                             console.error('<?= __('deporte_padel.error_respuesta') ?>:', data.error);
-                            alert(data.error);
+                            alert(data.error || '<?= __('deporte_padel.error') ?>');
                         }
                     })
-                    .catch(error => { cerrarCargando(); console.error('<?= __('deporte_padel.error_solicitud') ?>:', error); });
+                    .catch(error => { cerrarCargando(); console.error('<?= __('deporte_padel.error_solicitud') ?>:', error); alert('<?= __('deporte_padel.error_solicitud') ?>'); });
                 });
             });
         });
