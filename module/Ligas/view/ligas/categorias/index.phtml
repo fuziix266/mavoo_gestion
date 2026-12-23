@@ -468,12 +468,17 @@ function cargarCategoriasDisponibles() {
         .then(data => {
             const container = document.getElementById('contenedorCategoriasDisponibles');
             container.innerHTML = '';
+            if (!Array.isArray(data) || data.length === 0) {
+                container.innerHTML = '<p class="text-muted mb-0">Ya tienes todas las categorías de este deporte habilitadas.</p>';
+                return;
+            }
             data.forEach(cat => {
+                const sub = cat.subtitulo ? (' - ' + cat.subtitulo) : '';
                 container.innerHTML += `
                     <div class="form-check mb-3">
                         <input class="form-check-input" type="checkbox" value="${cat.id}" id="cat${cat.id}">
                         <label class="form-check-label" for="cat${cat.id}">
-                            ${cat.titulo} - ${cat.subtitulo}
+                            ${cat.titulo}${sub}
                         </label>
                     </div>
                 `;
@@ -482,15 +487,21 @@ function cargarCategoriasDisponibles() {
         });
 }
 function agregarSeleccionadas() {
-    const seleccionados = Array.from(document.querySelectorAll('#contenedorCategoriasDisponibles input:checked')).map(input => input.value);
+    const seleccionados = Array.from(document.querySelectorAll('#contenedorCategoriasDisponibles input:checked')).map(input => input.value).filter(Boolean);
     if (seleccionados.length === 0) return;
     if (confirm('¿Agregar estas categorías?')) {
-        seleccionados.forEach(id => {
+        if (typeof cargando === 'function') cargando();
+        Promise.all(seleccionados.map(id =>
             fetch("<?= $this->url('ligas.categorias.agregar-acceso', ['deporte' => $deporte ?? 'padel', 'uuid' => ($evento['uuid'] ?? '')]) ?>", {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json', 'X-CSRF-TOKEN': 'csrf'},
                 body: JSON.stringify({categoria_lista_id: id})
-            }).then(() => location.reload());
+            }).then(r => r.json())
+        )).then(() => location.reload())
+        .catch(err => {
+            if (typeof cerrarCargando === 'function') cerrarCargando();
+            console.error(err);
+            alert('Error al agregar categorías');
         });
     }
 }

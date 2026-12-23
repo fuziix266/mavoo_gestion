@@ -30,6 +30,7 @@ class CategoriasController extends AbstractActionController
         $identity = $this->auth->getIdentity();
         $categorias = [];
         $categoriasOrdenadas = [];
+        $categoriasDisponibles = [];
         $usadas = [];
         $evento = null;
 
@@ -69,12 +70,24 @@ class CategoriasController extends AbstractActionController
                     $totalBloques += count($bloquesList) * $canchasTot;
                 }
 
-                $categoriasOrdenadas = $this->dbQuery(
-                    'SELECT * FROM mod_gestion_categorias_listas
-                      WHERE deporte = ?
-                      ORDER BY orden ASC, titulo ASC',
-                    [$deporte]
+                $ownerId = (int) ($evento['user_id'] ?? ($identity['id'] ?? 0));
+                $categoriasDisponibles = $this->dbQuery(
+                    'SELECT cl.id, cl.uuid, cl.icono, cl.titulo, cl.subtitulo, cl.deporte, cl.orden
+                       FROM mod_gestion_categorias_listas cl
+                       INNER JOIN mod_gestion_categorias_lista_acceso cla ON cla.categoria_lista_id = cl.id
+                      WHERE cla.user_id = ? AND cl.deporte = ?
+                      ORDER BY cl.orden ASC, cl.titulo ASC',
+                    [$ownerId, $deporte]
                 );
+
+                $categoriasOrdenadas = ! empty($categoriasDisponibles)
+                    ? $categoriasDisponibles
+                    : $this->dbQuery(
+                        'SELECT * FROM mod_gestion_categorias_listas
+                          WHERE deporte = ?
+                          ORDER BY orden ASC, titulo ASC',
+                        [$deporte]
+                    );
             }
         }
 
@@ -94,6 +107,7 @@ class CategoriasController extends AbstractActionController
             'menuEV' => $menuEV,
             'categorias' => $categorias,
             'categoriasOrdenadas' => $categoriasOrdenadas,
+            'categoriasDisponibles' => $categoriasDisponibles,
             'usadas' => $usadas,
             'total_bloques' => $totalBloques,
             'total_requerido' => $totalRequerido,
@@ -645,6 +659,7 @@ class CategoriasController extends AbstractActionController
 
         return new JsonModel([
             'ok' => (bool) $ok,
+            'success' => (bool) $ok,
             'message' => $ok ? 'Categoría eliminada' : 'Error al eliminar',
         ]);
     }
@@ -656,9 +671,18 @@ class CategoriasController extends AbstractActionController
             return new JsonModel([]);
         }
         $deporte = $this->params()->fromRoute('deporte', 'padel');
+        $evRow = $this->dbQuery('SELECT user_id FROM mod_eventos WHERE uuid = ? LIMIT 1', [$eventoUuid]);
+        $ownerId = (int) ($evRow[0]['user_id'] ?? ($this->auth->getIdentity()['id'] ?? 0));
+
         $rows = $this->dbQuery(
-            'SELECT uuid, titulo, icono FROM mod_gestion_categorias_listas WHERE deporte = ? ORDER BY titulo',
-            [$deporte]
+            'SELECT cl.id, cl.uuid, cl.titulo, cl.subtitulo, cl.icono
+               FROM mod_gestion_categorias_listas cl
+              WHERE cl.deporte = ?
+                AND cl.id NOT IN (
+                    SELECT categoria_lista_id FROM mod_gestion_categorias_lista_acceso WHERE user_id = ?
+                )
+              ORDER BY cl.orden ASC, cl.titulo ASC',
+            [$deporte, $ownerId]
         );
 
         return new JsonModel($rows);
