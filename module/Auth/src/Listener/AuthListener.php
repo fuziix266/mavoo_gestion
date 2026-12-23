@@ -121,8 +121,9 @@ class AuthListener extends AbstractListenerAggregate
             return;
         }
 
+        $userId = (int) ($identity['id'] ?? 0);
         $viewModel->setVariable('identity', $identity);
-        $viewModel->setVariable('userRoles', $this->authService->getUserRoles($identity['id']));
-        $viewModel->setVariable('userPermissions', $this->authService->getUserPermissions($identity['id']));
+        $viewModel->setVariable('userRoles', $this->authService->getUserRoles($userId));
+        $viewModel->setVariable('userPermissions', $this->authService->getUserPermissions($userId));
     }
 }

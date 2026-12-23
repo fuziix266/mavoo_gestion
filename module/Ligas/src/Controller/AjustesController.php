@@ -42,29 +42,29 @@ class AjustesController extends AbstractActionController
     {
         $deporte = $this->params()->fromRoute('deporte', 'padel');
         $uuid = $this->params()->fromRoute('uuid');
-        $identity = $this->auth->getIdentity();
+        $identity = $this->auth->getIdentity() ?? [];
+        $userId = (int) ($identity['id'] ?? 0);
 
         $evento = null;
         $ultimoAjuste = null;
 
         if ($uuid) {
-            $evento = $this->getEvento($uuid, $identity['id']);
-            $ultimoAjuste = $evento ? $this->getUltimoAjuste($evento['id']) : null;
+            $evento = $this->getEvento((string) $uuid, $userId);
+            $ultimoAjuste = $evento ? $this->getUltimoAjuste((int) $evento['id']) : null;
         }
 
-        $eventos = $this->getEventosPorUsuario($identity['id'], $deporte);
+        $eventos = $this->getEventosPorUsuario($userId, $deporte);
         $paises = $this->getPaises();
 
-        // Mock menuEV
         $menuEV = (object) [
-            'uuid' => $uuid ?? '1234',
-            'sedes' => true,
-            'categorias' => true,
-            'nominas' => true,
-            'fixture' => true,
-            'ranking' => true,
-            'notificaciones' => true,
-            'logs' => true,
+            'uuid' => $evento['uuid'] ?? ($uuid ?? ''),
+            'sedes' => (bool) $evento,
+            'categorias' => (bool) $evento,
+            'nominas' => (bool) $evento,
+            'fixture' => (bool) $evento,
+            'ranking' => (bool) $evento,
+            'notificaciones' => (bool) $evento,
+            'logs' => (bool) $evento,
         ];
 
         return new ViewModel([
@@ -105,13 +105,13 @@ class AjustesController extends AbstractActionController
         }
 
         $post = $this->getRequest()->getPost()->toArray();
-        $identity = $this->auth->getIdentity();
+        $identity = $this->auth->getIdentity() ?? [];
+        $userId = (int) ($identity['id'] ?? 0);
         $deporte = $this->params()->fromRoute('deporte', 'padel');
-        $uuidPost = $post['uuid'] ?? null;
+        $uuidPost = trim((string) ($post['uuid'] ?? ''));
 
         // Obtener o crear el evento
-        if ($uuidPost) {
-            // Buscar evento sin restricción de user_id (admin puede ver todos)
+        if ($uuidPost !== '') {
             $eventoRows = $this->dbQuery(
                 'SELECT * FROM mod_eventos WHERE uuid = ? LIMIT 1',
                 [$uuidPost]
@@ -124,37 +124,43 @@ class AjustesController extends AbstractActionController
             }
         } else {
             $newUuid = Uuid::uuid4()->toString();
-            $insertResult = $this->dbWrite(
-                'INSERT INTO mod_eventos (uuid, user_id, deporte, referencia_utc, created_at, updated_at)
-                 VALUES (?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), UTC_TIMESTAMP())',
-                [$newUuid, $identity['id'], $deporte]
+            $tituloInicial = trim((string) ($post['nombre_evento'] ?? '')) ?: 'Nuevo evento sin título';
+            $this->dbWrite(
+                'INSERT INTO mod_eventos (uuid, titulo, user_id, deporte, referencia_utc, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), UTC_TIMESTAMP())',
+                [$newUuid, $tituloInicial, $userId, $deporte]
             );
             $eventoRows = $this->dbQuery(
                 'SELECT * FROM mod_eventos WHERE uuid = ? LIMIT 1',
                 [$newUuid]
             );
             $evento = $eventoRows[0] ?? null;
+            if (! $evento) {
+                $this->getResponse()->setStatusCode(500);
+
+                return new JsonModel(['error' => 'No se pudo crear el evento']);
+            }
             $uuidPost = $newUuid;
 
             // Agregar al usuario como moderador del evento
             $this->dbWrite(
                 'INSERT IGNORE INTO evento_user (mod_evento_id, user_id) VALUES (?, ?)',
-                [$evento['id'], $identity['id']]
+                [(int) $evento['id'], $userId]
             );
         }
 
         // Actualizar título del evento
         if (! empty($post['nombre_evento'])) {
-            $this->dbQuery(
-                'UPDATE mod_eventos SET titulo = ? WHERE id = ?',
-                [$post['nombre_evento'], $evento['id']]
+            $this->dbWrite(
+                'UPDATE mod_eventos SET titulo = ?, updated_at = UTC_TIMESTAMP() WHERE id = ?',
+                [trim((string) $post['nombre_evento']), (int) $evento['id']]
             );
         }
 
         // Obtener ajuste anterior (para detectar cambios)
-        $ultimoAjuste = $this->getUltimoAjuste($evento['id']);
-        $camposBloqueados = $ultimoAjuste['campos_bloqueados']
-            ? json_decode($ultimoAjuste['campos_bloqueados'], true)
+        $ultimoAjuste = $this->getUltimoAjuste((int) $evento['id']);
+        $camposBloqueados = ! empty($ultimoAjuste['campos_bloqueados'])
+            ? (json_decode((string) $ultimoAjuste['campos_bloqueados'], true) ?: [])
             : [];
 
         $camposFormulario = [
@@ -176,12 +182,20 @@ class AjustesController extends AbstractActionController
         ];
 
         $cambios = [];
+        $camposNullSiVacio = [
+            'fecha_inicio', 'inscripciones_inicio', 'inscripciones_cierre',
+            'valor_inscripcion', 'bloques_grupo', 'restriccion_total', 'restriccion_diaria', 'pais_uuid',
+        ];
         foreach ($camposFormulario as $campo) {
             $nuevoValor = $campo === 'descripcion_evento'
-                ? ($post['editor'] ?? null)
+                ? ($post['editor'] ?? ($post['descripcion_evento'] ?? null))
                 : ($post[$campo] ?? null);
 
-            if (in_array($campo, $camposBloqueados)) {
+            if (is_string($nuevoValor) && trim($nuevoValor) === '' && in_array($campo, $camposNullSiVacio, true)) {
+                $nuevoValor = null;
+            }
+
+            if (in_array($campo, $camposBloqueados, true)) {
                 $datosAjuste[$campo] = $ultimoAjuste[$campo] ?? null;
             } else {
                 $datosAjuste[$campo] = $nuevoValor;
@@ -207,22 +221,22 @@ class AjustesController extends AbstractActionController
         // Registrar cambios en log
         if (! empty($cambios)) {
             $this->dbWrite(
-                "INSERT INTO mod_logs (uuid, id_evento, accion, detalle, ip, seccion, user_id, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, 'seccion_ajustes', ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())",
+                "INSERT INTO mod_logs (uuid, id_evento, accion, detalle, ip, seccion, user_id, user_agent, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, 'seccion_ajustes', ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())",
                 [
                     Uuid::uuid4()->toString(),
-                    $evento['id'],
+                    (int) $evento['id'],
                     $ultimoAjuste ? 'ajustes_actualizacion' : 'ajustes_nuevo',
-                    json_encode($cambios),
+                    json_encode($cambios, JSON_UNESCAPED_UNICODE),
                     $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0',
-                    $identity['id'],
+                    $userId,
+                    $_SERVER['HTTP_USER_AGENT'] ?? 'CLI',
                 ]
             );
         }
 
-        return $this->redirect()->toRoute('ligas.ajustes', [
+        return $this->redirect()->toRoute('ligas.ajustes.edit', [
             'deporte' => $deporte,
-            'accion' => 'editar',
             'uuid' => $uuidPost,
         ]);
     }
@@ -272,7 +286,7 @@ class AjustesController extends AbstractActionController
 
     private function getPaises(): array
     {
-        $result = $this->dbQuery('SELECT uuid, pais, codigo FROM paises ORDER BY pais ASC');
+        $result = $this->dbQuery('SELECT uuid, pais, sigla, icono FROM paises ORDER BY pais ASC');
         $paises = [];
         foreach ($result as $row) {
             $paises[] = (array) $row;

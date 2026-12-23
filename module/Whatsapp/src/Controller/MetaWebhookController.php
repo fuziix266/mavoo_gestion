@@ -17,6 +17,16 @@ class MetaWebhookController extends AbstractRestfulController
         $this->apiWhatsappTable = $apiWhatsappTable;
     }
 
+    public function getList()
+    {
+        return $this->verifyAction();
+    }
+
+    public function create($data)
+    {
+        return $this->handleAction();
+    }
+
     /**
      * Endpoint: /api/whatsapp/meta/webhook (GET)
      * Verificación del Webhook por parte de Meta.
@@ -28,7 +38,7 @@ class MetaWebhookController extends AbstractRestfulController
         $hubVerifyToken = $request->getQuery('hub_verify_token');
         $hubChallenge = $request->getQuery('hub_challenge');
 
-        $verifyToken = 'ESTES_ES_MI_TOCKEN_SECRETO_LAMINAS_123'; // Reemplazar via config
+        $verifyToken = getenv('META_WEBHOOK_VERIFY_TOKEN') ?: 'ESTES_ES_MI_TOCKEN_SECRETO_LAMINAS_123';
 
         if ($hubMode === 'subscribe' && $hubVerifyToken === $verifyToken) {
             $response = $this->getResponse();

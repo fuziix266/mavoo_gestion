@@ -83,6 +83,7 @@ $currentPath = basename(parse_url($requestUri, PHP_URL_PATH) ?? '');
 
     <?= $this->headLink() ?>
     <?= $this->headStyle() ?>
+    <?= $this->headScript() ?>
 
     <style>
     /* ============================================================
@@ -1958,7 +1959,7 @@ a:hover { color: var(--mavoo-primary-700); }
 
     // =================== Loader en submit ===================
     document.addEventListener('submit', function (e) {
-        if (e.target.tagName === 'FORM') cargando();
+        if (!e.defaultPrevented && e.target.tagName === 'FORM') cargando();
     });
 
     // =================== Menú: dropdowns ===================

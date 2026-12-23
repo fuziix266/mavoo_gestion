@@ -168,6 +168,7 @@ $isAllowed = fn(string $p) => $hasRole('dios') || in_array($p, $permissions ?? [
         'padel'      => ['permission' => 'moderador padel gestion',      'name' => 'Pádel',      'icon' => 'fa-solid fa-ranking-star'],
         'tenis'      => ['permission' => 'moderador tenis gestion',      'name' => 'Tenis',      'icon' => 'fa-solid fa-trophy'],
         'pickleball' => ['permission' => 'moderador pickleball gestion', 'name' => 'Pickleball', 'icon' => 'fa-solid fa-circle-dot'],
+        'futbol'     => ['permission' => 'moderador futbol gestion',     'name' => 'Fútbol',     'icon' => 'fa-solid fa-futbol'],
     ];
 
     foreach ($sportConfigs as $slug => $config):
@@ -274,8 +275,8 @@ $isAllowed = fn(string $p) => $hasRole('dios') || in_array($p, $permissions ?? [
                                             <?= $evento['fecha_inicio'] ? date('d M Y', strtotime($evento['fecha_inicio'])) : 'Sin fecha' ?>
                                         </span>
                                     </td>
-                                    <td>—</td>
-                                    <td>—</td>
+                                    <td><?= (int) ($evento['total_categorias'] ?? 0) ?></td>
+                                    <td><?= (int) ($evento['total_inscritos'] ?? 0) ?></td>
                                 </tr>
                                 <?php endforeach; endif; ?>
                             </tbody>
@@ -293,7 +294,8 @@ $isAllowed = fn(string $p) => $hasRole('dios') || in_array($p, $permissions ?? [
          ============================ -->
     <?php
     $hasAnyRole = $hasRole('dios') || $isAllowed('moderador padel gestion') ||
-                  $isAllowed('moderador tenis gestion') || $isAllowed('moderador pickleball gestion');
+                  $isAllowed('moderador tenis gestion') || $isAllowed('moderador pickleball gestion') ||
+                  $isAllowed('moderador futbol gestion');
     if (!$hasAnyRole):
     ?>
     <div class="row">

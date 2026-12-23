@@ -15,79 +15,75 @@ class IndexController extends AbstractActionController
 
     private AuthService $auth;
 
+    private ?\PDO $pdo = null;
+
     public function __construct(AdapterInterface $db, AuthService $auth)
     {
         $this->db = $db;
         $this->auth = $auth;
     }
 
-    public function indexAction()
+    public function indexAction(): ViewModel
     {
         $identity = $this->auth->getIdentity() ?? [];
         $userId = (int) ($identity['id'] ?? 0);
 
-        // Tarjetas del dashboard (index.phtml). "Próximos partidos" y "Ranking"
-        // dependen de en qué categoría/deporte se está evaluando al jugador
-        // (un mismo usuario puede tener nóminas y rankings distintos por
-        // categoría) y no hay todavía una noción de "categoría actual" en
-        // este dashboard general, así que se dejan en 0 en vez de inventar
-        // cuál mostrar; "Eventos activos" y "Disciplinas" sí son cálculos
-        // sin ambigüedad (eventos en los que el usuario está inscrito).
         $statEventos = 0;
         $statDisciplinas = 0;
+        $statRanking = 0;
+
         if ($userId && $this->tableExists('evento_user') && $this->tableExists('mod_eventos')) {
-            try {
-                // OJO: Laminas\Db\Adapter\Driver\Pdo\Connection->prepare() devuelve un
-                // wrapper SIN método fetch(); hay que bajar al \PDO nativo con
-                // getResource() (mismo bug ya visto y corregido en Ligas\FixtureController).
-                $pdo = $this->db->getDriver()->getConnection()->getResource();
-                $stmt = $pdo->prepare(
-                    'SELECT COUNT(DISTINCT e.id) AS total_eventos, COUNT(DISTINCT e.deporte) AS total_disciplinas
-                       FROM mod_eventos e
-                       INNER JOIN evento_user eu ON eu.mod_evento_id = e.id
-                      WHERE eu.user_id = ?'
-                );
-                $stmt->execute([$userId]);
-                $row = $stmt->fetch(\PDO::FETCH_ASSOC);
-                $statEventos = (int) ($row['total_eventos'] ?? 0);
-                $statDisciplinas = (int) ($row['total_disciplinas'] ?? 0);
-            } catch (\Throwable $e) { /* fallback en 0 */
-            }
+            $row = $this->dbOne(
+                'SELECT COUNT(DISTINCT e.id) AS total_eventos, COUNT(DISTINCT e.deporte) AS total_disciplinas
+                   FROM mod_eventos e
+                   INNER JOIN evento_user eu ON eu.mod_evento_id = e.id
+                  WHERE eu.user_id = ?',
+                [$userId]
+            );
+            $statEventos = (int) ($row['total_eventos'] ?? 0);
+            $statDisciplinas = (int) ($row['total_disciplinas'] ?? 0);
+        }
+
+        if ($userId && $this->tableExists('jugador_membresias_fepachi')) {
+            $row = $this->dbOne(
+                'SELECT COALESCE(SUM(puntos), 0) AS pts FROM jugador_membresias_fepachi WHERE user_id = ?',
+                [$userId]
+            );
+            $statRanking = (int) ($row['pts'] ?? 0);
         }
 
         return new ViewModel([
             'user' => $identity,
             'stat_eventos' => $statEventos,
             'stat_partidos' => 0,
-            'stat_ranking' => 0,
+            'stat_ranking' => $statRanking,
             'stat_disciplinas' => $statDisciplinas,
         ]);
     }
 
-    /**
-     * Carrera Deportiva > Inicio
-     */
-    public function carreraAction()
+    public function carreraAction(): ViewModel
     {
         $userId = $this->auth->getUserId();
         $eventos = [];
-        $partidos = [];
 
         if ($userId && $this->tableExists('mod_eventos')) {
-            try {
-                $stmt = $this->db->getDriver()->getConnection()->getResource()->prepare(
-                    'SELECT e.uuid, e.titulo, e.deporte, e.referencia_utc,
-                            a.nombre_evento, a.fecha_inicio, a.afiche_promocional_min
-                       FROM mod_eventos e
-                       LEFT JOIN mod_gestion_ajustes a ON a.evento_id = e.id
-                       WHERE e.user_id = ? OR e.user_id IN (SELECT user_id FROM evento_user WHERE mod_evento_id = e.id)
-                       ORDER BY e.referencia_utc ASC
-                       LIMIT 20'
-                );
-                $stmt->execute([$userId]);
-                $eventos = $stmt->fetchAll(\PDO::FETCH_ASSOC);
-            } catch (\Throwable $e) { /* fallback */
-            }
+            $eventos = $this->dbAll(
+                'SELECT e.uuid, e.titulo, e.deporte, e.referencia_utc,
+                        a.nombre_evento, a.fecha_inicio, a.afiche_promocional_min
+                   FROM mod_eventos e
+                   LEFT JOIN (
+                       SELECT a1.evento_id, a1.nombre_evento, a1.fecha_inicio, a1.afiche_promocional_min
+                         FROM mod_gestion_ajustes a1
+                         INNER JOIN (
+                             SELECT evento_id, MAX(id) AS max_id FROM mod_gestion_ajustes GROUP BY evento_id
+                         ) a2 ON a2.max_id = a1.id
+                   ) a ON a.evento_id = e.id
+                  WHERE e.user_id = ?
+                     OR EXISTS (SELECT 1 FROM evento_user eu WHERE eu.mod_evento_id = e.id AND eu.user_id = ?)
+                  ORDER BY e.referencia_utc DESC
+                  LIMIT 20',
+                [$userId, $userId]
+            );
         }
 
         return new ViewModel([
@@ -96,20 +92,11 @@ class IndexController extends AbstractActionController
         ]);
     }
 
-    /**
-     * Carrera Deportiva > Disciplinas
-     */
-    public function disciplinasAction()
+    public function disciplinasAction(): ViewModel
     {
-        $deportes = [];
-        if ($this->tableExists('deportes')) {
-            try {
-                $deportes = $this->db->getDriver()->getConnection()
-                    ->query('SELECT uuid, deporte, alias, activo FROM deportes WHERE activo = 1 ORDER BY deporte')
-                    ->fetchAll(\PDO::FETCH_ASSOC);
-            } catch (\Throwable $e) { /* fallback */
-            }
-        }
+        $deportes = $this->tableExists('deportes')
+            ? $this->dbAll('SELECT uuid, deporte, alias, activo FROM deportes WHERE activo = 1 ORDER BY deporte')
+            : [];
 
         return new ViewModel([
             'user' => $this->auth->getIdentity() ?? [],
@@ -117,20 +104,11 @@ class IndexController extends AbstractActionController
         ]);
     }
 
-    /**
-     * Carrera Deportiva > Eventos
-     */
-    public function eventosAction()
+    public function eventosAction(): ViewModel
     {
-        $eventos = [];
-        if ($this->tableExists('mod_eventos')) {
-            try {
-                $eventos = $this->db->getDriver()->getConnection()
-                    ->query('SELECT uuid, titulo, deporte, inscripcion, referencia_utc FROM mod_eventos ORDER BY referencia_utc ASC LIMIT 30')
-                    ->fetchAll(\PDO::FETCH_ASSOC);
-            } catch (\Throwable $e) { /* fallback */
-            }
-        }
+        $eventos = $this->tableExists('mod_eventos')
+            ? $this->dbAll('SELECT uuid, titulo, deporte, inscripcion, referencia_utc FROM mod_eventos ORDER BY referencia_utc DESC LIMIT 30')
+            : [];
 
         return new ViewModel([
             'user' => $this->auth->getIdentity() ?? [],
@@ -138,10 +116,7 @@ class IndexController extends AbstractActionController
         ]);
     }
 
-    /**
-     * Carrera Deportiva > Ajustes
-     */
-    public function carreraAjustesAction()
+    public function carreraAjustesAction(): ViewModel
     {
         $user = $this->auth->getIdentity() ?? [];
 
@@ -151,28 +126,31 @@ class IndexController extends AbstractActionController
         ]);
     }
 
-    /**
-     * Mis Disciplinas > Padel|Tenis|Futbol|Ciclismo
-     */
-    public function deporteAction()
+    public function deporteAction(): ViewModel
     {
         $deporte = (string) $this->params()->fromRoute('id', 'padel');
-        $rankings = [];
-        $eventos = [];
+        $userId = (int) ($this->auth->getUserId() ?? 0);
 
-        if ($this->tableExists('mod_eventos')) {
-            try {
-                $stmt = $this->db->getDriver()->getConnection()->getResource()->prepare(
-                    'SELECT uuid, titulo, inscripcion, referencia_utc
-                       FROM mod_eventos
-                       WHERE deporte = ?
-                       ORDER BY referencia_utc ASC
-                       LIMIT 10'
-                );
-                $stmt->execute([$deporte]);
-                $eventos = $stmt->fetchAll(\PDO::FETCH_ASSOC);
-            } catch (\Throwable $e) { /* fallback */
-            }
+        $eventos = $this->tableExists('mod_eventos')
+            ? $this->dbAll(
+                'SELECT uuid, titulo, inscripcion, referencia_utc
+                   FROM mod_eventos
+                  WHERE deporte = ?
+                  ORDER BY referencia_utc DESC
+                  LIMIT 10',
+                [$deporte]
+            )
+            : [];
+
+        $rankings = [];
+        if ($userId && $deporte === 'padel' && $this->tableExists('jugador_membresias_fepachi')) {
+            $rankings = $this->dbAll(
+                'SELECT categoria, federacion, puntos, estado, membership_id
+                   FROM jugador_membresias_fepachi
+                  WHERE user_id = ?
+                  ORDER BY puntos DESC',
+                [$userId]
+            );
         }
 
         return new ViewModel([
@@ -183,21 +161,11 @@ class IndexController extends AbstractActionController
         ]);
     }
 
-    /**
-     * Entrenador > Reservas
-     */
-    public function reservasAction()
+    public function reservasAction(): ViewModel
     {
-        $reservas = [];
-        if ($this->tableExists('reservas')) {
-            try {
-                $reservas = $this->db->getDriver()->getConnection()
-                    ->query('SELECT id, fecha, hora_inicio, hora_fin, total_pago, estado
-                               FROM reservas ORDER BY fecha DESC LIMIT 30')
-                    ->fetchAll(\PDO::FETCH_ASSOC);
-            } catch (\Throwable $e) { /* fallback */
-            }
-        }
+        $reservas = $this->tableExists('reservas')
+            ? $this->dbAll('SELECT id, fecha, hora_inicio, hora_fin, total_pago, estado FROM reservas ORDER BY fecha DESC LIMIT 30')
+            : [];
 
         return new ViewModel([
             'user' => $this->auth->getIdentity() ?? [],
@@ -205,23 +173,17 @@ class IndexController extends AbstractActionController
         ]);
     }
 
-    /**
-     * Entrenador > Cursos
-     */
-    public function cursosAction()
+    public function cursosAction(): ViewModel
     {
-        $cursos = [];
-        if ($this->tableExists('mod_gestion_ajustes')) {
-            try {
-                $cursos = $this->db->getDriver()->getConnection()
-                    ->query('SELECT id, nombre_evento, deporte, fecha_inicio, valor_inscripcion
-                               FROM mod_gestion_ajustes
-                               WHERE fecha_inicio >= CURDATE()
-                               ORDER BY fecha_inicio ASC LIMIT 30')
-                    ->fetchAll(\PDO::FETCH_ASSOC);
-            } catch (\Throwable $e) { /* fallback */
-            }
-        }
+        $cursos = $this->tableExists('mod_gestion_ajustes')
+            ? $this->dbAll(
+                'SELECT id, nombre_evento, deporte, fecha_inicio, valor_inscripcion
+                   FROM mod_gestion_ajustes
+                  WHERE fecha_inicio >= CURDATE()
+                  ORDER BY fecha_inicio ASC
+                  LIMIT 30'
+            )
+            : [];
 
         return new ViewModel([
             'user' => $this->auth->getIdentity() ?? [],
@@ -229,23 +191,17 @@ class IndexController extends AbstractActionController
         ]);
     }
 
-    /**
-     * Entrenador > Clases
-     */
-    public function clasesAction()
+    public function clasesAction(): ViewModel
     {
-        $sedes = [];
-        if ($this->tableExists('mod_gestion_sedes')) {
-            try {
-                $sedes = $this->db->getDriver()->getConnection()
-                    ->query('SELECT uuid, fecha_inicio, fecha_cierre, activo
-                               FROM mod_gestion_sedes
-                               WHERE activo = 1
-                               ORDER BY fecha_inicio ASC LIMIT 30')
-                    ->fetchAll(\PDO::FETCH_ASSOC);
-            } catch (\Throwable $e) { /* fallback */
-            }
-        }
+        $sedes = $this->tableExists('mod_gestion_sedes')
+            ? $this->dbAll(
+                'SELECT uuid, fecha_inicio, fecha_cierre, activo
+                   FROM mod_gestion_sedes
+                  WHERE activo = 1
+                  ORDER BY fecha_inicio ASC
+                  LIMIT 30'
+            )
+            : [];
 
         return new ViewModel([
             'user' => $this->auth->getIdentity() ?? [],
@@ -253,21 +209,11 @@ class IndexController extends AbstractActionController
         ]);
     }
 
-    /**
-     * Entrenador > Nóminas
-     */
-    public function nominasAction()
+    public function nominasAction(): ViewModel
     {
-        $nominas = [];
-        if ($this->tableExists('mod_gestion_nominas')) {
-            try {
-                $nominas = $this->db->getDriver()->getConnection()
-                    ->query('SELECT id, uuid, rankingt_auto, rankingt_manual, orden
-                               FROM mod_gestion_nominas ORDER BY orden LIMIT 30')
-                    ->fetchAll(\PDO::FETCH_ASSOC);
-            } catch (\Throwable $e) { /* fallback */
-            }
-        }
+        $nominas = $this->tableExists('mod_gestion_nominas')
+            ? $this->dbAll('SELECT id, uuid, rankingt_auto, rankingt_manual, orden FROM mod_gestion_nominas ORDER BY orden LIMIT 30')
+            : [];
 
         return new ViewModel([
             'user' => $this->auth->getIdentity() ?? [],
@@ -275,43 +221,20 @@ class IndexController extends AbstractActionController
         ]);
     }
 
-    /**
-     * Entrenador > Estadísticas
-     */
-    public function estadisticasAction()
+    public function estadisticasAction(): ViewModel
     {
         $stats = ['eventos' => 0, 'usuarios' => 0, 'sedes' => 0, 'reservas' => 0];
         if ($this->tableExists('mod_eventos')) {
-            try {
-                $row = $this->db->getDriver()->getConnection()
-                    ->query('SELECT COUNT(*) AS c FROM mod_eventos')->current();
-                $stats['eventos'] = (int) ($row['c'] ?? 0);
-            } catch (\Throwable $e) {
-            }
+            $stats['eventos'] = (int) (($this->dbOne('SELECT COUNT(*) AS c FROM mod_eventos')['c'] ?? 0));
         }
         if ($this->tableExists('users')) {
-            try {
-                $row = $this->db->getDriver()->getConnection()
-                    ->query('SELECT COUNT(*) AS c FROM users')->current();
-                $stats['usuarios'] = (int) ($row['c'] ?? 0);
-            } catch (\Throwable $e) {
-            }
+            $stats['usuarios'] = (int) (($this->dbOne('SELECT COUNT(*) AS c FROM users')['c'] ?? 0));
         }
         if ($this->tableExists('mod_gestion_sedes')) {
-            try {
-                $row = $this->db->getDriver()->getConnection()
-                    ->query('SELECT COUNT(*) AS c FROM mod_gestion_sedes')->current();
-                $stats['sedes'] = (int) ($row['c'] ?? 0);
-            } catch (\Throwable $e) {
-            }
+            $stats['sedes'] = (int) (($this->dbOne('SELECT COUNT(*) AS c FROM mod_gestion_sedes')['c'] ?? 0));
         }
         if ($this->tableExists('reservas')) {
-            try {
-                $row = $this->db->getDriver()->getConnection()
-                    ->query('SELECT COUNT(*) AS c FROM reservas')->current();
-                $stats['reservas'] = (int) ($row['c'] ?? 0);
-            } catch (\Throwable $e) {
-            }
+            $stats['reservas'] = (int) (($this->dbOne('SELECT COUNT(*) AS c FROM reservas')['c'] ?? 0));
         }
 
         return new ViewModel([
@@ -320,12 +243,45 @@ class IndexController extends AbstractActionController
         ]);
     }
 
+    // =================== HELPERS PDO ===================
+
+    private function getPdo(): \PDO
+    {
+        if (! $this->pdo) {
+            $this->pdo = $this->db->getDriver()->getConnection()->getResource();
+        }
+
+        return $this->pdo;
+    }
+
+    private function dbAll(string $sql, array $params = []): array
+    {
+        try {
+            $stmt = $this->getPdo()->prepare($sql);
+            $stmt->execute($params);
+
+            return $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            error_log('[Jugador::dbAll] ' . $e->getMessage());
+
+            return [];
+        }
+    }
+
+    private function dbOne(string $sql, array $params = []): ?array
+    {
+        $rows = $this->dbAll($sql, $params);
+
+        return $rows[0] ?? null;
+    }
+
     private function tableExists(string $table): bool
     {
         try {
-            $row = $this->db->query('SHOW TABLES LIKE ?', [$table])->current();
+            $stmt = $this->getPdo()->prepare('SHOW TABLES LIKE ?');
+            $stmt->execute([$table]);
 
-            return (bool) $row;
+            return (bool) $stmt->fetch(\PDO::FETCH_ASSOC);
         } catch (\Throwable $e) {
             return false;
         }

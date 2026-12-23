@@ -27,35 +27,55 @@ class LogsController extends AbstractActionController
         $uuid = $this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id');
         $action = $this->params()->fromRoute('accion', 'index');
 
+        $evento = $this->getEventoActivo($deporte, $uuid);
         $logs = [];
         if ($this->tableExists('mod_logs')) {
             try {
-                $sql = 'SELECT l.id, l.uuid, l.accion, l.detalle, l.ip, l.seccion, l.created_at,
-                              e.titulo AS evento_titulo, e.deporte,
-                              u.name AS usuario_nombre
-                          FROM mod_logs l
-                          LEFT JOIN mod_eventos e ON e.id = l.id_evento
-                          LEFT JOIN users u ON u.id = l.user_id
-                          WHERE e.deporte = ?
-                          ORDER BY l.created_at DESC
-                          LIMIT 100';
-                $stmt = $this->db->getDriver()->getConnection()->getResource()->prepare($sql);
-                $stmt->execute([$deporte]);
+                if ($evento) {
+                    $sql = 'SELECT l.id, l.uuid, l.user_id, l.accion, l.detalle, l.ip, l.seccion, l.user_agent, l.created_at, l.updated_at,
+                                   e.titulo AS evento_titulo, e.deporte,
+                                   u.name AS usuario_nombre
+                              FROM mod_logs l
+                              LEFT JOIN mod_eventos e ON e.id = l.id_evento
+                              LEFT JOIN users u ON u.id = l.user_id
+                              WHERE l.id_evento = ?
+                              ORDER BY l.created_at DESC
+                              LIMIT 100';
+                    $stmt = $this->db->getDriver()->getConnection()->getResource()->prepare($sql);
+                    $stmt->execute([(int) $evento['id']]);
+                } else {
+                    $sql = 'SELECT l.id, l.uuid, l.user_id, l.accion, l.detalle, l.ip, l.seccion, l.user_agent, l.created_at, l.updated_at,
+                                   e.titulo AS evento_titulo, e.deporte,
+                                   u.name AS usuario_nombre
+                              FROM mod_logs l
+                              LEFT JOIN mod_eventos e ON e.id = l.id_evento
+                              LEFT JOIN users u ON u.id = l.user_id
+                              WHERE e.deporte = ?
+                              ORDER BY l.created_at DESC
+                              LIMIT 100';
+                    $stmt = $this->db->getDriver()->getConnection()->getResource()->prepare($sql);
+                    $stmt->execute([$deporte]);
+                }
                 $logs = $stmt->fetchAll(\PDO::FETCH_ASSOC);
-            } catch (\Throwable $e) { /* fallback */
+            } catch (\Throwable $e) {
+                error_log('[LogsController::indexAction] ' . $e->getMessage());
             }
         }
 
+        if ($evento) {
+            $evento['logs'] = $logs;
+        }
+
         $menuEV = (object) [
-            'uuid' => $uuid ?? '',
-            'sedes' => true, 'categorias' => true, 'nominas' => true,
-            'fixture' => true, 'ranking' => true, 'notificaciones' => true, 'logs' => true,
+            'uuid' => $evento['uuid'] ?? ($uuid ?? ''),
+            'sedes' => (bool) $evento, 'categorias' => (bool) $evento, 'nominas' => (bool) $evento,
+            'fixture' => (bool) $evento, 'ranking' => (bool) $evento, 'notificaciones' => (bool) $evento, 'logs' => (bool) $evento,
         ];
 
         return new ViewModel([
             'deporte' => $deporte,
             'uuid' => $uuid,
-            'evento' => $this->getEventoActivo($deporte, $uuid),
+            'evento' => $evento,
             'eventos' => $this->getEventos($deporte),
             'ultimoAjuste' => null,
             'paises' => [],

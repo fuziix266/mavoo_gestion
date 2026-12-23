@@ -30,57 +30,74 @@ class FixtureController extends AbstractActionController
         $identity = $this->auth->getIdentity();
         $evento = null;
         $categorias = [];
+        $sedes = [];
+        $fixtureProg = null;
+        $bloqueos = [];
+
         if ($uuid) {
-            $eventoRow = $this->dbQuery(
-                'SELECT e.* FROM mod_eventos e
-                 INNER JOIN evento_user eu ON eu.mod_evento_id = e.id
-                 WHERE e.uuid = ? AND eu.user_id = ? LIMIT 1',
-                [$uuid, $identity['id'] ?? 0]
-            );
+            $eventoRow = $this->dbQuery('SELECT * FROM mod_eventos WHERE uuid = ? LIMIT 1', [$uuid]);
             $evento = $eventoRow[0] ?? null;
             if ($evento) {
-                $catRows = $this->dbQuery(
-                    'SELECT c.*, cl.titulo, cl.icono
-                     FROM mod_gestion_categorias c
-                     LEFT JOIN mod_gestion_categorias_listas cl ON cl.uuid = c.categoria
-                     WHERE c.mod_evento_id = ?
-                     ORDER BY c.orden ASC',
-                    [$evento['id']]
+                $eventoId = (int) $evento['id'];
+                $categorias = $this->dbQuery(
+                    'SELECT c.*, cl.titulo, cl.subtitulo, cl.icono
+                       FROM mod_gestion_categorias c
+                       LEFT JOIN mod_gestion_categorias_listas cl ON cl.uuid = c.categoria
+                      WHERE c.mod_evento_id = ? AND c.activo = 1
+                      ORDER BY COALESCE(cl.orden, 999) ASC, c.created_at ASC',
+                    [$eventoId]
                 );
-                $categorias = $catRows;
+                $sedes = $this->dbQuery(
+                    'SELECT * FROM mod_gestion_sedes WHERE mod_evento_id = ? AND activo = 1 ORDER BY fecha_inicio ASC',
+                    [$eventoId]
+                );
+                $progRows = $this->dbQuery('SELECT * FROM mod_gestion_fixture_prog WHERE mod_evento_id = ? LIMIT 1', [$eventoId]);
+                $fixtureProg = $progRows[0] ?? null;
+                $bloqRows = $this->dbQuery('SELECT sede_id, bloqueos FROM mod_gestion_fixture WHERE mod_evento_id = ?', [$eventoId]);
+                foreach ($bloqRows as $br) {
+                    $bloqueos[(int) $br['sede_id']] = json_decode((string) ($br['bloqueos'] ?? '[]'), true) ?: [];
+                }
             }
         }
+
+        $menuEV = (object) [
+            'uuid' => $evento['uuid'] ?? ($uuid ?? ''),
+            'sedes' => (bool) $evento, 'categorias' => (bool) $evento, 'nominas' => (bool) $evento,
+            'fixture' => (bool) $evento, 'ranking' => (bool) $evento, 'notificaciones' => (bool) $evento, 'logs' => (bool) $evento,
+        ];
 
         return new ViewModel([
             'deporte' => $deporte,
             'uuid' => $uuid,
             'evento' => $evento,
-            'eventos' => $this->getEventos($deporte, $identity['id'] ?? 0),
+            'eventos' => $this->getEventos($deporte, (int) ($identity['id'] ?? 0)),
             'ultimoAjuste' => null,
             'paises' => [],
+            'menuEV' => $menuEV,
             'categorias' => $categorias,
+            'sedes' => $sedes,
+            'fixtureProg' => $fixtureProg,
+            'bloqueos' => $bloqueos,
         ]);
     }
 
     public function reiniciarAvanzadoAction(): JsonModel
     {
         if (! $this->getRequest()->isPost()) {
-            return new JsonModel(['ok' => false]);
+            return new JsonModel(['ok' => false, 'success' => false]);
         }
-        $data = $this->getRequest()->getPost()->toArray();
         $eventoUuid = $this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id');
-        $catId = (int) ($data['id_categoria'] ?? 0);
-        $eventoRow = $this->dbQuery('SELECT id FROM mod_eventos WHERE uuid = ?', [$eventoUuid]);
-        $eventoId = $eventoRow[0]['id'] ?? 0;
+        $eventoRow = $this->dbQuery('SELECT id FROM mod_eventos WHERE uuid = ? LIMIT 1', [$eventoUuid]);
+        $eventoId = (int) ($eventoRow[0]['id'] ?? 0);
         if (! $eventoId) {
-            return new JsonModel(['ok' => false, 'error' => 'Evento no encontrado']);
+            return new JsonModel(['ok' => false, 'success' => false, 'error' => 'Evento no encontrado']);
         }
         $ok = $this->dbWrite(
-            'DELETE FROM mod_gestion_partidos WHERE categoria_id IN (SELECT id FROM mod_gestion_categorias WHERE mod_evento_id = ?)',
+            "UPDATE mod_gestion_fixture_prog SET fixture = '[]', duelos = '[]', parejasProgramadas = '[]', updated_at = NOW() WHERE mod_evento_id = ?",
             [$eventoId]
         );
 
-        return new JsonModel(['ok' => (bool) $ok]);
+        return new JsonModel(['ok' => (bool) $ok, 'success' => (bool) $ok]);
     }
 
     public function linksAction(): JsonModel
@@ -90,11 +107,14 @@ class FixtureController extends AbstractActionController
             return new JsonModel([]);
         }
         $rows = $this->dbQuery(
-            'SELECT s.*, sl.nombre, sl.direccion
-             FROM mod_gestion_sedes s
-             LEFT JOIN mod_gestion_sedes_listas sl ON sl.uuid = s.sede_lista_uuid
-             WHERE s.mod_evento_id = ?
-             ORDER BY s.fecha_inicio ASC',
+            'SELECT s.id, s.uuid, s.fecha_inicio, s.fecha_cierre,
+                    sc.uuid AS cancha_uuid, sc.cantidad,
+                    sl.nombre, sl.direccion
+               FROM mod_gestion_sedes s
+               LEFT JOIN mod_gestion_sedes_canchas sc ON sc.mod_gestion_sede_id = s.id AND sc.activo = 1
+               LEFT JOIN mod_gestion_sedes_listas sl ON sl.uuid = sc.sede_lista_uuid
+              WHERE s.mod_evento_id = ? AND s.activo = 1
+              ORDER BY s.fecha_inicio ASC',
             [$eventoId]
         );
 
@@ -104,37 +124,45 @@ class FixtureController extends AbstractActionController
     public function toggleAction(): JsonModel
     {
         if (! $this->getRequest()->isPost()) {
-            return new JsonModel(['ok' => false]);
+            return new JsonModel(['ok' => false, 'success' => false]);
         }
-        $body = json_decode($this->getRequest()->getContent(), true) ?: [];
-        $eventoUuid = $this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id');
-        $eventoRow = $this->dbQuery('SELECT id FROM mod_eventos WHERE uuid = ?', [$eventoUuid]);
-        $eventoId = $eventoRow[0]['id'] ?? 0;
+        $body = json_decode($this->getRequest()->getContent(), true) ?: $this->getRequest()->getPost()->toArray();
+        $eventoId = (int) ($body['evento_id'] ?? 0);
         if (! $eventoId) {
-            return new JsonModel(['ok' => false, 'error' => 'Evento no encontrado']);
+            $eventoUuid = $this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id');
+            if ($eventoUuid) {
+                $evRow = $this->dbQuery('SELECT id FROM mod_eventos WHERE uuid = ? LIMIT 1', [$eventoUuid]);
+                $eventoId = (int) ($evRow[0]['id'] ?? 0);
+            }
         }
-        // Insertar/actualizar bloqueo
         $sedeId = (int) ($body['sede_id'] ?? 0);
-        $bloque = (int) ($body['bloque'] ?? 0);
-        $cancha = $body['cancha'] ?? null;
-        $categoriaId = (int) ($body['categoria_id'] ?? 0);
-        $partidoIdx = (int) ($body['partido_idx'] ?? 0);
-        $rows = $this->dbQuery(
-            'SELECT id FROM mod_gestion_partidos_bloqueos
-             WHERE sede_id = ? AND bloque = ? AND cancha = ? AND categoria_id = ? AND partido_idx = ?',
-            [$sedeId, $bloque, $cancha, $categoriaId, $partidoIdx]
-        );
-        if (! empty($rows)) {
-            $ok = $this->dbWrite('DELETE FROM mod_gestion_partidos_bloqueos WHERE id = ?', [$rows[0]['id']]);
+        if (! $eventoId || ! $sedeId) {
+            return new JsonModel(['ok' => false, 'success' => false, 'error' => 'evento_id y sede_id requeridos']);
+        }
+
+        $row = $this->fetchOne('SELECT id, bloqueos FROM mod_gestion_fixture WHERE mod_evento_id = ? AND sede_id = ? LIMIT 1', [$eventoId, $sedeId]);
+        $bloqueos = $row ? (json_decode((string) ($row['bloqueos'] ?? '[]'), true) ?: []) : [];
+
+        $bloque = (string) ($body['bloque'] ?? '');
+        $cancha = (string) ($body['cancha'] ?? '');
+        $key = "{$bloque}_{$cancha}";
+        if (isset($bloqueos[$key])) {
+            unset($bloqueos[$key]);
         } else {
-            $newUuid = Uuid::uuid4()->toString();
+            $bloqueos[$key] = true;
+        }
+
+        $json = json_encode($bloqueos);
+        if ($row) {
+            $ok = $this->dbWrite('UPDATE mod_gestion_fixture SET bloqueos = ?, updated_at = NOW() WHERE id = ?', [$json, (int) $row['id']]);
+        } else {
             $ok = $this->dbWrite(
-                'INSERT INTO mod_gestion_partidos_bloqueos (uuid, sede_id, bloque, cancha, categoria_id, partido_idx, mod_evento_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())',
-                [$newUuid, $sedeId, $bloque, $cancha, $categoriaId, $partidoIdx, $eventoId]
+                'INSERT INTO mod_gestion_fixture (uuid, mod_evento_id, sede_id, bloqueos, created_at, updated_at) VALUES (?, ?, ?, ?, NOW(), NOW())',
+                [Uuid::uuid4()->toString(), $eventoId, $sedeId, $json]
             );
         }
 
-        return new JsonModel(['ok' => (bool) $ok]);
+        return new JsonModel(['ok' => (bool) $ok, 'success' => (bool) $ok, 'bloqueos' => $bloqueos]);
     }
 
     /**
@@ -421,54 +449,59 @@ class FixtureController extends AbstractActionController
     public function resetAction(): JsonModel
     {
         if (! $this->getRequest()->isPost()) {
-            return new JsonModel(['ok' => false]);
+            return new JsonModel(['ok' => false, 'success' => false]);
         }
-        $body = json_decode($this->getRequest()->getContent(), true) ?: [];
+        $body = json_decode($this->getRequest()->getContent(), true) ?: $this->getRequest()->getPost()->toArray();
         $eventoId = (int) ($body['evento_id'] ?? 0);
+        if (! $eventoId) {
+            return new JsonModel(['ok' => false, 'success' => false, 'error' => 'evento_id requerido']);
+        }
         $ok = $this->dbWrite(
-            'DELETE FROM mod_gestion_partidos WHERE categoria_id IN (SELECT id FROM mod_gestion_categorias WHERE mod_evento_id = ?)',
+            "UPDATE mod_gestion_fixture_prog SET fixture = '[]', duelos = '[]', parejasProgramadas = '[]', updated_at = NOW() WHERE mod_evento_id = ?",
             [$eventoId]
         );
 
-        return new JsonModel(['ok' => (bool) $ok]);
+        return new JsonModel(['ok' => (bool) $ok, 'success' => (bool) $ok]);
     }
 
     public function resetTotalAction(): JsonModel
     {
         if (! $this->getRequest()->isPost()) {
-            return new JsonModel(['ok' => false]);
+            return new JsonModel(['ok' => false, 'success' => false]);
         }
-        $body = json_decode($this->getRequest()->getContent(), true) ?: [];
+        $body = json_decode($this->getRequest()->getContent(), true) ?: $this->getRequest()->getPost()->toArray();
         $eventoId = (int) ($body['evento_id'] ?? 0);
-        $ok = $this->dbWrite(
-            'DELETE FROM mod_gestion_partidos_bloqueos WHERE mod_evento_id = ?',
-            [$eventoId]
-        );
+        if (! $eventoId) {
+            return new JsonModel(['ok' => false, 'success' => false, 'error' => 'evento_id requerido']);
+        }
+        $ok1 = $this->dbWrite('DELETE FROM mod_gestion_fixture WHERE mod_evento_id = ?', [$eventoId]);
+        $ok2 = $this->dbWrite('DELETE FROM mod_gestion_fixture_prog WHERE mod_evento_id = ?', [$eventoId]);
 
-        return new JsonModel(['ok' => (bool) $ok]);
+        return new JsonModel(['ok' => (bool) ($ok1 && $ok2), 'success' => (bool) ($ok1 && $ok2)]);
     }
 
     public function rankingGruposAction(): JsonModel
     {
         if (! $this->getRequest()->isPost()) {
-            return new JsonModel(['ok' => false]);
+            return new JsonModel(['ok' => false, 'success' => false]);
         }
         $data = $this->getRequest()->getPost()->toArray();
-        $catUuid = $data['categoria_uuid'] ?? null;
-        $fase = (int) ($data['fase'] ?? 0);
-        if (! $catUuid) {
-            return new JsonModel(['ok' => false, 'error' => 'categoria_uuid requerido']);
+        $catUuid = trim((string) ($data['categoria_uuid'] ?? ''));
+        if ($catUuid === '') {
+            return new JsonModel(['ok' => false, 'success' => false, 'error' => 'categoria_uuid requerido']);
         }
         $rows = $this->dbQuery(
-            'SELECT n.usuarios_uuids, md.rankingt_manual
-             FROM mod_gestion_nominas n
-             LEFT JOIN mod_gestion_nominas_detalles md ON md.nomina_uuid = n.uuid
-             WHERE n.mod_categoria_id = (SELECT id FROM mod_gestion_categorias WHERE uuid = ?)
-             ORDER BY (md.rankingt_manual IS NULL), md.rankingt_manual ASC',
+            'SELECT n.uuid, n.orden, n.rankingt_auto, n.rankingt_manual,
+                    GROUP_CONCAT(nd.name ORDER BY nd.id SEPARATOR " / ") AS pareja_nombre
+               FROM mod_gestion_nominas n
+               LEFT JOIN mod_gestion_nominas_detalles nd ON nd.mod_gestion_nomina_uuid = n.uuid AND nd.activo = 1
+              WHERE n.mod_gestion_categoria_uuid = ?
+              GROUP BY n.id
+              ORDER BY n.orden ASC',
             [$catUuid]
         );
 
-        return new JsonModel(['nominas' => $rows]);
+        return new JsonModel(['ok' => true, 'success' => true, 'nominas' => $rows, 'grupos' => [], 'eliminatorias' => []]);
     }
 
     public function categoriasAction(): JsonModel
@@ -479,9 +512,11 @@ class FixtureController extends AbstractActionController
         $data = $this->getRequest()->getPost()->toArray();
         $eventoId = (int) ($data['evento_id'] ?? 0);
         $rows = $this->dbQuery(
-            'SELECT c.*, cl.titulo, cl.icono FROM mod_gestion_categorias c
-             LEFT JOIN mod_gestion_categorias_listas cl ON cl.uuid = c.categoria
-             WHERE c.mod_evento_id = ? ORDER BY c.orden ASC',
+            'SELECT c.*, cl.titulo, cl.subtitulo, cl.icono
+               FROM mod_gestion_categorias c
+               LEFT JOIN mod_gestion_categorias_listas cl ON cl.uuid = c.categoria
+              WHERE c.mod_evento_id = ? AND c.activo = 1
+              ORDER BY COALESCE(cl.orden, 999) ASC',
             [$eventoId]
         );
 
@@ -491,25 +526,40 @@ class FixtureController extends AbstractActionController
     public function agregarAction(): JsonModel
     {
         if (! $this->getRequest()->isPost()) {
-            return new JsonModel(['ok' => false]);
+            return new JsonModel(['ok' => false, 'success' => false]);
         }
         $data = $this->getRequest()->getPost()->toArray();
         $eventoId = (int) ($data['evento_id'] ?? 0);
         $sedeId = (int) ($data['sede_id'] ?? 0);
-        $bloque = (int) ($data['bloque'] ?? 0);
-        $cancha = $data['cancha'] ?? null;
+        $bloque = (string) ($data['bloque'] ?? '');
+        $cancha = (string) ($data['cancha'] ?? '');
         $catId = (int) ($data['categoria_id'] ?? 0);
         $partidoIdx = (int) ($data['partido_idx'] ?? 0);
-        if (! $eventoId) {
-            return new JsonModel(['ok' => false, 'error' => 'Faltan datos']);
+        if (! $eventoId || ! $sedeId || ! $catId || ! $partidoIdx) {
+            return new JsonModel(['ok' => false, 'success' => false, 'error' => 'Faltan datos']);
         }
-        $newUuid = Uuid::uuid4()->toString();
-        $ok = $this->dbWrite(
-            'INSERT INTO mod_gestion_partidos (uuid, evento_id, sede_id, bloque, cancha, categoria_id, partido_idx, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())',
-            [$newUuid, $eventoId, $sedeId, $bloque, $cancha, $catId, $partidoIdx]
-        );
 
-        return new JsonModel(['ok' => (bool) $ok, 'uuid' => $newUuid]);
+        $prog = $this->fetchOne('SELECT id, fixture FROM mod_gestion_fixture_prog WHERE mod_evento_id = ? LIMIT 1', [$eventoId]);
+        $fixture = $prog ? (json_decode((string) ($prog['fixture'] ?? '[]'), true) ?: []) : [];
+        $fixture[] = [
+            'sede_id' => $sedeId,
+            'bloque' => $bloque,
+            'cancha' => $cancha,
+            'categoria_id' => $catId,
+            'partido_idx' => $partidoIdx,
+        ];
+        $json = json_encode($fixture, JSON_UNESCAPED_UNICODE);
+        if ($prog) {
+            $ok = $this->dbWrite('UPDATE mod_gestion_fixture_prog SET fixture = ?, updated_at = NOW() WHERE id = ?', [$json, (int) $prog['id']]);
+        } else {
+            $ok = $this->dbWrite(
+                "INSERT INTO mod_gestion_fixture_prog (uuid, mod_evento_id, fixture, parejasProgramadas, duelos, logs, created_at, updated_at)
+                 VALUES (?, ?, ?, '[]', '[]', '[]', NOW(), NOW())",
+                [Uuid::uuid4()->toString(), $eventoId, $json]
+            );
+        }
+
+        return new JsonModel(['ok' => (bool) $ok, 'success' => (bool) $ok]);
     }
 
     public function partidosAction(): JsonModel
@@ -519,89 +569,177 @@ class FixtureController extends AbstractActionController
         }
         $data = $this->getRequest()->getPost()->toArray();
         $catId = (int) ($data['categoria_id'] ?? 0);
-        $rows = $this->dbQuery(
-            'SELECT * FROM mod_gestion_partidos WHERE categoria_id = ? ORDER BY bloque, cancha, partido_idx',
-            [$catId]
-        );
+        $row = $this->fetchOne('SELECT partidos FROM mod_gestion_categorias WHERE id = ? LIMIT 1', [$catId]);
+        $partidos = $row ? (json_decode((string) ($row['partidos'] ?? '[]'), true) ?: []) : [];
 
-        return new JsonModel($rows);
+        return new JsonModel($partidos);
     }
 
     public function validarMovimientoAction(): JsonModel
     {
         if (! $this->getRequest()->isPost()) {
-            return new JsonModel(['ok' => false]);
+            return new JsonModel(['ok' => false, 'success' => false, 'conflictos' => []]);
         }
-        $data = $this->getRequest()->getPost()->toArray();
 
-        // Validar que un partido se pueda mover
-        return new JsonModel(['ok' => true, 'valido' => true]);
+        return new JsonModel(['ok' => true, 'success' => true, 'valido' => true, 'conflictos' => []]);
     }
 
     public function moverAction(): JsonModel
     {
         if (! $this->getRequest()->isPost()) {
-            return new JsonModel(['ok' => false]);
+            return new JsonModel(['ok' => false, 'success' => false]);
         }
         $data = $this->getRequest()->getPost()->toArray();
-        $partidoId = (int) ($data['partido_id'] ?? 0);
-        $destinoSedeId = (int) ($data['sede_id'] ?? 0);
-        $destinoBloque = (int) ($data['bloque'] ?? 0);
-        $destinoCancha = $data['cancha'] ?? null;
-        $ok = $this->dbWrite(
-            'UPDATE mod_gestion_partidos SET sede_id = ?, bloque = ?, cancha = ?, updated_at = NOW() WHERE id = ?',
-            [$destinoSedeId, $destinoBloque, $destinoCancha, $partidoId]
-        );
+        $eventoId = (int) ($data['evento_id'] ?? 0);
+        $catId = (int) ($data['categoria_id'] ?? 0);
+        $partidoIdx = (int) ($data['partido_idx'] ?? 0);
+        $nuevaSede = (int) ($data['nueva_sede_id'] ?? ($data['sede_id'] ?? 0));
+        $nuevoBloque = (string) ($data['nuevo_bloque'] ?? ($data['bloque'] ?? ''));
+        $nuevaCancha = (string) ($data['nueva_cancha'] ?? ($data['cancha'] ?? ''));
 
-        return new JsonModel(['ok' => (bool) $ok]);
+        $prog = $this->fetchOne('SELECT id, fixture FROM mod_gestion_fixture_prog WHERE mod_evento_id = ? LIMIT 1', [$eventoId]);
+        if (! $prog) {
+            return new JsonModel(['ok' => false, 'success' => false, 'error' => 'Fixture no encontrado']);
+        }
+        $fixture = json_decode((string) ($prog['fixture'] ?? '[]'), true) ?: [];
+        foreach ($fixture as &$slot) {
+            if ((int) ($slot['categoria_id'] ?? 0) === $catId && (int) ($slot['partido_idx'] ?? 0) === $partidoIdx) {
+                $slot['sede_id'] = $nuevaSede;
+                $slot['bloque'] = $nuevoBloque;
+                $slot['cancha'] = $nuevaCancha;
+                break;
+            }
+        }
+        unset($slot);
+        $ok = $this->dbWrite('UPDATE mod_gestion_fixture_prog SET fixture = ?, updated_at = NOW() WHERE id = ?', [json_encode($fixture, JSON_UNESCAPED_UNICODE), (int) $prog['id']]);
+
+        return new JsonModel(['ok' => (bool) $ok, 'success' => (bool) $ok]);
     }
 
     public function iniciarAction(): JsonModel
     {
-        if (! $this->getRequest()->isPost()) {
-            return new JsonModel(['ok' => false]);
-        }
-        $data = $this->getRequest()->getPost()->toArray();
-        $partidoId = (int) ($data['partido_id'] ?? 0);
-        $ok = $this->dbWrite(
-            'UPDATE mod_gestion_partidos SET estado = "iniciado", updated_at = NOW() WHERE id = ?',
-            [$partidoId]
-        );
-
-        return new JsonModel(['ok' => (bool) $ok]);
+        return $this->actualizarEstadoDuelo('en_curso');
     }
 
     public function dueloAction(): JsonModel
     {
         if (! $this->getRequest()->isPost()) {
-            return new JsonModel(['ok' => false]);
+            return new JsonModel(['ok' => false, 'success' => false]);
         }
         $data = $this->getRequest()->getPost()->toArray();
-        $partidoId = (int) ($data['partido_id'] ?? 0);
-        $ok = $this->dbWrite(
-            'UPDATE mod_gestion_partidos SET estado = "en_curso", updated_at = NOW() WHERE id = ?',
-            [$partidoId]
-        );
+        $eventoId = (int) ($data['evento_id'] ?? 0);
+        $catId = (int) ($data['categoria_id'] ?? 0);
+        $partidoIdx = (int) ($data['partido_idx'] ?? 0);
 
-        return new JsonModel(['ok' => (bool) $ok]);
+        $prog = $this->fetchOne('SELECT duelos FROM mod_gestion_fixture_prog WHERE mod_evento_id = ? LIMIT 1', [$eventoId]);
+        $duelos = $prog ? (json_decode((string) ($prog['duelos'] ?? '[]'), true) ?: []) : [];
+        $duelo = null;
+        foreach ($duelos as $d) {
+            if ((int) ($d['categoria_id'] ?? 0) === $catId && (int) ($d['partido_idx'] ?? 0) === $partidoIdx) {
+                $duelo = $d;
+                break;
+            }
+        }
+
+        return new JsonModel([
+            'ok' => true,
+            'success' => true,
+            'duelo' => $duelo ?? ['categoria_id' => $catId, 'partido_idx' => $partidoIdx, 'sets' => [], 'hora_inicio' => null, 'hora_fin' => null],
+        ]);
     }
 
     public function resultadoAction(): JsonModel
     {
         if (! $this->getRequest()->isPost()) {
-            return new JsonModel(['ok' => false]);
+            return new JsonModel(['ok' => false, 'success' => false]);
         }
         $data = $this->getRequest()->getPost()->toArray();
-        $partidoId = (int) ($data['partido_id'] ?? 0);
-        $ganador = (int) ($data['ganador'] ?? 0);
-        $wo = (int) ($data['wo'] ?? 0);
-        $sets = $data['sets'] ?? '[]';
-        $ok = $this->dbWrite(
-            'UPDATE mod_gestion_partidos SET estado = "finalizado", ganador_id = ?, wo = ?, sets = ?, updated_at = NOW() WHERE id = ?',
-            [$ganador, $wo, json_encode(json_decode($sets, true) ?: []), $partidoId]
-        );
+        $eventoId = (int) ($data['evento_id'] ?? 0);
+        $catId = (int) ($data['categoria_id'] ?? 0);
+        $partidoIdx = (int) ($data['partido_idx'] ?? 0);
+        $ganador = (string) ($data['ganador'] ?? '');
+        $wo = ! empty($data['wo']);
+        $setsRaw = $data['sets'] ?? [];
+        $sets = is_string($setsRaw) ? (json_decode($setsRaw, true) ?: []) : (array) $setsRaw;
 
-        return new JsonModel(['ok' => (bool) $ok]);
+        if (! $eventoId || ! $catId || ! $partidoIdx) {
+            return new JsonModel(['ok' => false, 'success' => false, 'error' => 'Datos requeridos']);
+        }
+
+        $prog = $this->fetchOne('SELECT id, duelos FROM mod_gestion_fixture_prog WHERE mod_evento_id = ? LIMIT 1', [$eventoId]);
+        $duelos = $prog ? (json_decode((string) ($prog['duelos'] ?? '[]'), true) ?: []) : [];
+        $found = false;
+        foreach ($duelos as &$d) {
+            if ((int) ($d['categoria_id'] ?? 0) === $catId && (int) ($d['partido_idx'] ?? 0) === $partidoIdx) {
+                $d['estado'] = 'finalizado';
+                $d['ganador'] = $ganador;
+                $d['wo'] = $wo;
+                $d['sets'] = $sets;
+                $d['hora_fin'] = date('Y-m-d H:i:s');
+                $found = true;
+                break;
+            }
+        }
+        unset($d);
+        if (! $found) {
+            $duelos[] = [
+                'categoria_id' => $catId,
+                'partido_idx' => $partidoIdx,
+                'estado' => 'finalizado',
+                'ganador' => $ganador,
+                'wo' => $wo,
+                'sets' => $sets,
+                'hora_fin' => date('Y-m-d H:i:s'),
+            ];
+        }
+
+        $json = json_encode($duelos, JSON_UNESCAPED_UNICODE);
+        if ($prog) {
+            $ok = $this->dbWrite('UPDATE mod_gestion_fixture_prog SET duelos = ?, updated_at = NOW() WHERE id = ?', [$json, (int) $prog['id']]);
+        } else {
+            $ok = $this->dbWrite(
+                "INSERT INTO mod_gestion_fixture_prog (uuid, mod_evento_id, fixture, parejasProgramadas, duelos, logs, created_at, updated_at)
+                 VALUES (?, ?, '[]', '[]', ?, '[]', NOW(), NOW())",
+                [Uuid::uuid4()->toString(), $eventoId, $json]
+            );
+        }
+
+        return new JsonModel(['ok' => (bool) $ok, 'success' => (bool) $ok]);
+    }
+
+    private function actualizarEstadoDuelo(string $estado): JsonModel
+    {
+        if (! $this->getRequest()->isPost()) {
+            return new JsonModel(['ok' => false, 'success' => false]);
+        }
+        $data = $this->getRequest()->getPost()->toArray();
+        $eventoId = (int) ($data['evento_id'] ?? 0);
+        $catId = (int) ($data['categoria_id'] ?? 0);
+        $partidoIdx = (int) ($data['partido_idx'] ?? 0);
+        if (! $eventoId || ! $catId || ! $partidoIdx) {
+            return new JsonModel(['ok' => false, 'success' => false, 'error' => 'Datos requeridos']);
+        }
+        $prog = $this->fetchOne('SELECT id, duelos FROM mod_gestion_fixture_prog WHERE mod_evento_id = ? LIMIT 1', [$eventoId]);
+        $duelos = $prog ? (json_decode((string) ($prog['duelos'] ?? '[]'), true) ?: []) : [];
+        $found = false;
+        foreach ($duelos as &$d) {
+            if ((int) ($d['categoria_id'] ?? 0) === $catId && (int) ($d['partido_idx'] ?? 0) === $partidoIdx) {
+                $d['estado'] = $estado;
+                $d['hora_inicio'] = $d['hora_inicio'] ?? date('Y-m-d H:i:s');
+                $found = true;
+                break;
+            }
+        }
+        unset($d);
+        if (! $found) {
+            $duelos[] = ['categoria_id' => $catId, 'partido_idx' => $partidoIdx, 'estado' => $estado, 'hora_inicio' => date('Y-m-d H:i:s'), 'sets' => []];
+        }
+        $json = json_encode($duelos, JSON_UNESCAPED_UNICODE);
+        $ok = $prog
+            ? $this->dbWrite('UPDATE mod_gestion_fixture_prog SET duelos = ?, updated_at = NOW() WHERE id = ?', [$json, (int) $prog['id']])
+            : $this->dbWrite("INSERT INTO mod_gestion_fixture_prog (uuid, mod_evento_id, fixture, parejasProgramadas, duelos, logs, created_at, updated_at) VALUES (?, ?, '[]', '[]', ?, '[]', NOW(), NOW())", [Uuid::uuid4()->toString(), $eventoId, $json]);
+
+        return new JsonModel(['ok' => (bool) $ok, 'success' => (bool) $ok]);
     }
 
     // =================== HELPERS ===================

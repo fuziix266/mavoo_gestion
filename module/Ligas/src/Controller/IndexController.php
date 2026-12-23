@@ -1,13 +1,18 @@
 <?php
+
+declare(strict_types=1);
+
 namespace Ligas\Controller;
 
+use Laminas\Http\Response;
 use Laminas\Mvc\Controller\AbstractActionController;
-use Laminas\View\Model\ViewModel;
 
 class IndexController extends AbstractActionController
 {
-    public function indexAction()
+    public function indexAction(): Response
     {
-        return new ViewModel();
+        $deporte = (string) $this->params()->fromRoute('deporte', 'padel');
+
+        return $this->redirect()->toRoute('ligas.ajustes', ['deporte' => $deporte]);
     }
 }

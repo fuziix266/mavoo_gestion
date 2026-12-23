@@ -102,40 +102,48 @@ $paises = $this->paises;
                         </thead>
                         <tbody class="list" id="t-data">
                             <?php
-                            $logsSort = is_array($evento['logs'] ?? null)
-                                ? $evento['logs']
-                                : (array) ($evento['logs'] ?? []);
-                            usort($logsSort, fn($a, $b) => strcmp($b->updated_at ?? '', $a->updated_at ?? ''));
+                            $logsSort = is_array($this->logs ?? null)
+                                ? $this->logs
+                                : (is_array($evento['logs'] ?? null) ? $evento['logs'] : []);
                             foreach ($logsSort as $log):
+                                $logArr = is_array($log) ? $log : (array) $log;
+                                $logUserId = $logArr['user_id'] ?? '';
+                                $logUserName = $logArr['usuario_nombre'] ?? (function_exists('user_find') && $logUserId ? (user_find($logUserId)['name'] ?? 'Sin usuario') : 'Sin usuario');
+                                $logIp = $logArr['ip'] ?? '';
+                                $logSeccion = $logArr['seccion'] ?? '';
+                                $logAccion = $logArr['accion'] ?? '';
+                                $logDetalle = $logArr['detalle'] ?? '{}';
+                                $logUpdated = $logArr['updated_at'] ?? ($logArr['created_at'] ?? null);
+                                $logAgent = $logArr['user_agent'] ?? '';
                             ?>
                                 <tr style="transition: all 0.3s ease; border-left: 4px solid transparent;" onmouseover="this.style.backgroundColor='#f8f9ff'; this.style.borderLeftColor='#667eea'; this.style.transform='translateX(2px)'" onmouseout="this.style.backgroundColor=''; this.style.borderLeftColor='transparent'; this.style.transform='translateX(0)'">
                                     <td>
                                         <div class="d-flex justify-content-left align-items-center">
                                             <div>
-                                                <h6 class="f-s-15 mb-0" style="color: #2c3e50; font-weight: 600;"><small><small>ID:<?= $log->user_id ?></small><br/><small><?= user_find($log->user_id)['name'] ?? 'Sin usuario' ?></small></small></h6>
-                                                <p class="text-secondary f-s-13 mb-0" style="color: #7f8c8d; font-family: 'Courier New', monospace;"><?= $log->ip ?></p>
+                                                <h6 class="f-s-15 mb-0" style="color: #2c3e50; font-weight: 600;"><small><small>ID:<?= $this->escapeHtml((string) $logUserId) ?></small><br/><small><?= $this->escapeHtml((string) $logUserName) ?></small></small></h6>
+                                                <p class="text-secondary f-s-13 mb-0" style="color: #7f8c8d; font-family: 'Courier New', monospace;"><?= $this->escapeHtml((string) $logIp) ?></p>
                                             </div>
                                         </div>
                                     </td>
                                     <td class="inscritos">
                                         <span style="background: linear-gradient(45deg, #667eea, #764ba2); color: white; padding: 6px 12px; border-radius: 20px; font-size: 12px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.5px; box-shadow: 0 2px 8px rgba(102, 126, 234, 0.3);">
-                                            <?= __("deporte_padel.$log->seccion") ?>
+                                            <?= $this->escapeHtml((string) __("deporte_padel.$logSeccion")) ?>
                                         </span>
                                     </td>
                                     <td class="limite">
-                                        <?= __("deporte_padel.$log->accion") ?>
+                                        <?= $this->escapeHtml((string) __("deporte_padel.$logAccion")) ?>
                                     </td>
                                     <td class="consideraciones">
                                         <div style="background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 8px; padding: 12px; font-family: 'Courier New', monospace; font-size: 12px; max-height: 120px; overflow-y: auto; box-shadow: inset 0 1px 3px rgba(0,0,0,0.1);">
-                                            <pre style="margin: 0; white-space: pre-wrap; word-wrap: break-word; color: #495057; line-height: 1.4;"><?= json_encode(json_decode($log->detalle), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?></pre>
+                                            <pre style="margin: 0; white-space: pre-wrap; word-wrap: break-word; color: #495057; line-height: 1.4;"><?= $this->escapeHtml((string) json_encode(json_decode((string) $logDetalle), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) ?></pre>
                                         </div>
                                     </td>
                                     <td class="estructura">
                                         <p class="text-secondary f-s-13 mb-0" style="color: #7f8c8d; font-family: 'Courier New', monospace; margin-bottom: 15px !important;">
-                                        	<?= ha_pasado($log->updated_at) ?>
+                                        	<?= ha_pasado($logUpdated) ?>
                                         </p>
-                                        <div style="background: #fff3cd; border: 1px solid #ffeaa7; border-radius: 6px; padding: 8px; font-size: 11px; color: #856404; max-width: 300px; word-wrap: break-word; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
-                                            <?= $log->user_agent ?>
+                                        <div style="background: #fff3cd; border: 1px solid #ffeaa7; border-radius: 6px; padding: 8px; font-size: 11px; color: #856404; max-width: 300px; word-wrap: break-word; box-shadow: 0 2px 3px rgba(0,0,0,0.1);">
+                                            <?= $this->escapeHtml((string) $logAgent) ?>
                                         </div>
                                     </td>
                                 </tr>

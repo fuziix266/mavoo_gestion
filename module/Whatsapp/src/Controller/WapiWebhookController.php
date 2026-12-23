@@ -56,14 +56,22 @@ class WapiWebhookController extends AbstractRestfulController
         $messages = $data['messages'] ?? [];
         
         foreach ($messages as $msg) {
-            // Guardar en tabla
+            $waId = $msg['key']['id'] ?? '';
+            if ($waId === '') {
+                continue;
+            }
             $chat = new \Whatsapp\Model\WapiChat();
-            $chat->wa_id = $msg['key']['id'] ?? '';
+            $chat->token = (string) ($data['token'] ?? (getenv('WAPI_TOKEN') ?: 'default'));
+            $chat->wa_id = $waId;
             $chat->payload = $msg;
             $chat->received_at = date('Y-m-d H:i:s');
-            
-            $this->wapiChatTable->saveChat($chat);
-            
+
+            try {
+                $this->wapiChatTable->saveChat($chat);
+            } catch (\Throwable $e) {
+                error_log('[WapiWebhookController::handleMessageUpsert] ' . $e->getMessage());
+            }
+
             // Emitir evento
             $eventManager->trigger('baileys.message.received', $this, ['message' => $msg]);
         }

@@ -15,7 +15,7 @@ $basePathTrim = rtrim((string)$this->basePath(), '/');
 <div class="modal fade" id="modal-<?= (int)$user->id ?>" tabindex="100"
      aria-labelledby="modalLabel-<?= (int)$user->id ?>" aria-hidden="true">
     <form method="POST"
-          action="<?= $basePathTrim . '/' . str_replace('.', '/', $baseCL) . '/update/' . (int)$user->id ?>"
+          action="<?= $this->url('admin.ceo.usuarios/update', ['user' => (int) $user->id]) ?>"
           enctype="multipart/form-data">
 
         <div class="modal-dialog modal-lg">

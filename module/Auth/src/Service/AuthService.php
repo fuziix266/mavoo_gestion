@@ -52,7 +52,7 @@ class AuthService
         // Guardar identidad en sesión
         $session = new Container('auth');
         $session->identity = [
-            'id' => $user['id'],
+            'id' => (int) $user['id'],
             'uuid' => $user['uuid'],
             'name' => $user['name'],
             'email' => $user['email'],

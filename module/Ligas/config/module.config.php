@@ -58,14 +58,14 @@ $secciones = [
         'CategoriasController',
         [
             'nuevacat' => ['nuevacat', ['uuid' => '[a-f0-9\-]+']],
-            'actcat' => ['actcat'],
-            'guardarestructura' => ['guardarestructura', ['uuid' => '[a-f0-9\-]+']],
+            'actcat' => ['actcat', ['uuid' => '[a-zA-Z0-9\-]+']],
+            'guardarestructura' => ['guardarestructura', ['uuid' => '[a-zA-Z0-9\-]+']],
             'eliminar-categoria' => ['eliminarCategoria', ['uuid' => '[a-f0-9\-]+']],
             'disponibles' => ['disponibles', ['uuid' => '[a-f0-9\-]+']],
             'agregar-acceso' => ['agregarAcceso', ['uuid' => '[a-f0-9\-]+']],
             'eliminar-acceso' => ['eliminarAcceso', ['uuid' => '[a-f0-9\-]+', 'id' => '[a-zA-Z0-9_-]+']],
-            'updateColor' => ['updateColor', ['uuid' => '[a-f0-9\-]+']],
-            'reglas' => ['reglas'],
+            'updateColor' => ['updateColor', ['uuid' => '[a-zA-Z0-9\-]+']],
+            'reglas' => ['reglas', ['uuid' => '[a-zA-Z0-9\-]+']],
             'calcularestructuras' => ['calcularestructuras', ['a_considerar' => '[0-9]+']],
         ],
     ],
@@ -137,7 +137,7 @@ $secciones = [
         [
             'obtener' => ['obtener', ['uuid' => '[a-f0-9\-]+']],
             'enviar' => ['enviar', ['uuid' => '[a-f0-9\-]+']],
-            'enviar-individual' => ['enviarIndividual'],
+            'enviar-individual' => ['enviarIndividual', ['uuid' => '[a-f0-9\-]+']],
             'notificar-todos' => ['notificarTodos', ['uuid' => '[a-f0-9\-]+']],
         ],
     ],
@@ -152,6 +152,9 @@ $routes['ligas'] = [
     'type' => Segment::class,
     'options' => [
         'route' => '/ligas[/:deporte]',
+        'constraints' => [
+            'deporte' => '[a-zA-Z]+',
+        ],
         'defaults' => [
             'controller' => IndexController::class,
             'action' => 'index',
@@ -179,16 +182,19 @@ foreach ($secciones as $seccion => $info) {
         default => null,
     };
 
-    // Ruta principal
+    // Ruta principal (acepta /:uuid opcional para mantener el evento seleccionado entre pestañas)
     $routes['ligas.'.$seccion] = [
         'type' => Segment::class,
         'options' => [
-            'route' => '/ligas/:deporte/'.$seccion,
+            'route' => '/ligas/:deporte/'.$seccion.'[/:uuid]',
             'defaults' => [
                 'controller' => $controllerFqcn,
                 'action' => 'index',
             ],
-            'constraints' => ['deporte' => '[a-zA-Z]+'],
+            'constraints' => [
+                'deporte' => '[a-zA-Z]+',
+                'uuid' => '[a-f0-9\-]+',
+            ],
         ],
     ];
 

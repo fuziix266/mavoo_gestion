@@ -66,15 +66,16 @@ class MavootSessionTable
      */
     public function incrementBotResponses($sessionId): int
     {
-        $session = $this->getSession($sessionId);
-        $newCount = ((int) ($session->bot_responses_count ?? 0)) + 1;
-
         $this->tableGateway->update(
-            ['bot_responses_count' => $newCount, 'updated_at' => date('Y-m-d H:i:s')],
+            [
+                'bot_responses_count' => new \Laminas\Db\Sql\Expression('COALESCE(bot_responses_count, 0) + 1'),
+                'updated_at' => date('Y-m-d H:i:s'),
+            ],
             ['id' => $sessionId]
         );
+        $session = $this->getSession($sessionId);
 
-        return $newCount;
+        return (int) ($session->bot_responses_count ?? 0);
     }
 
     /**

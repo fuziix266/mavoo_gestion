@@ -11,11 +11,21 @@ use Laminas\View\Model\JsonModel;
 use Laminas\View\Model\ViewModel;
 use Ramsey\Uuid\Uuid;
 
+/**
+ * NominasController - Módulo Ligas
+ *
+ * Alineado al esquema real de BD:
+ *  - mod_gestion_nominas          (uuid, mod_gestion_categoria_uuid, rankingt_auto, rankingt_manual, orden, restricciones)
+ *  - mod_gestion_nominas_detalles (uuid, mod_gestion_nomina_uuid, user_uuid, name, email, pais_uuid, documento, numero, ranking, restricciones, marcas, activo)
+ *  - mod_gestion_marcas           (uuid, deporte, evento_id, user_id, marca, activo, formulario, obligatorio)
+ */
 class NominasController extends AbstractActionController
 {
     private AuthService $auth;
 
     private Adapter $db;
+
+    private ?\PDO $pdoSingleton = null;
 
     public function __construct(AuthService $auth, Adapter $db)
     {
@@ -27,39 +37,74 @@ class NominasController extends AbstractActionController
     {
         $deporte = $this->params()->fromRoute('deporte', 'padel');
         $uuid = $this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id');
-        $identity = $this->auth->getIdentity();
-        $nominas = [];
+        $identity = $this->auth->getIdentity() ?? [];
+        $userId = (int) ($identity['id'] ?? 0);
+
         $evento = null;
+        $categorias = [];
+        $nominas = [];
+        $ultimoAjuste = null;
+
         if ($uuid) {
-            $eventoRow = $this->dbQuery(
-                'SELECT e.* FROM mod_eventos e
-                 INNER JOIN evento_user eu ON eu.mod_evento_id = e.id
-                 WHERE e.uuid = ? AND eu.user_id = ?
-                 LIMIT 1',
-                [$uuid, $identity['id'] ?? 0]
-            );
+            $eventoRow = $this->dbQuery('SELECT * FROM mod_eventos WHERE uuid = ? LIMIT 1', [$uuid]);
             $evento = $eventoRow[0] ?? null;
             if ($evento) {
-                $nominasRows = $this->dbQuery(
-                    'SELECT n.*, u.name, u.email
-                     FROM mod_gestion_nominas n
-                     LEFT JOIN mod_gestion_nominas_detalles md ON md.nomina_uuid = n.uuid
-                     LEFT JOIN users u ON u.id = md.user_id
-                     WHERE n.mod_categoria_id IN (SELECT id FROM mod_gestion_categorias WHERE mod_evento_id = ?)
-                     ORDER BY n.orden ASC',
-                    [$evento['id']]
+                $ajRows = $this->dbQuery(
+                    'SELECT * FROM mod_gestion_ajustes WHERE evento_id = ? ORDER BY id DESC LIMIT 1',
+                    [(int) $evento['id']]
                 );
-                $nominas = $nominasRows;
+                $ultimoAjuste = $ajRows[0] ?? null;
+
+                $categorias = $this->dbQuery(
+                    'SELECT c.*, cl.titulo, cl.subtitulo, cl.icono
+                       FROM mod_gestion_categorias c
+                       LEFT JOIN mod_gestion_categorias_listas cl ON cl.uuid = c.categoria
+                      WHERE c.mod_evento_id = ? AND c.activo = 1
+                      ORDER BY COALESCE(cl.orden, 999) ASC, c.created_at ASC',
+                    [(int) $evento['id']]
+                );
+
+                foreach ($categorias as &$cat) {
+                    $catNominas = $this->dbQuery(
+                        'SELECT * FROM mod_gestion_nominas
+                          WHERE mod_gestion_categoria_uuid = ?
+                          ORDER BY orden ASC, id ASC',
+                        [$cat['uuid']]
+                    );
+                    foreach ($catNominas as &$nom) {
+                        $nom['detalles'] = $this->dbQuery(
+                            'SELECT nd.*, p.sigla AS pais_sigla
+                               FROM mod_gestion_nominas_detalles nd
+                               LEFT JOIN paises p ON p.uuid = nd.pais_uuid
+                              WHERE nd.mod_gestion_nomina_uuid = ? AND nd.activo = 1
+                              ORDER BY nd.id ASC',
+                            [$nom['uuid']]
+                        );
+                        $nominas[] = $nom;
+                    }
+                    unset($nom);
+                    $cat['nominas'] = $catNominas;
+                }
+                unset($cat);
             }
         }
+
+        $paises = $this->dbQuery('SELECT uuid, pais, sigla, icono FROM paises ORDER BY pais ASC');
+        $menuEV = (object) [
+            'uuid' => $evento['uuid'] ?? ($uuid ?? ''),
+            'sedes' => (bool) $evento, 'categorias' => (bool) $evento, 'nominas' => (bool) $evento,
+            'fixture' => (bool) $evento, 'ranking' => (bool) $evento, 'notificaciones' => (bool) $evento, 'logs' => (bool) $evento,
+        ];
 
         return new ViewModel([
             'deporte' => $deporte,
             'uuid' => $uuid,
             'evento' => $evento,
-            'eventos' => $this->getEventos($deporte, $identity['id'] ?? 0),
-            'ultimoAjuste' => null,
-            'paises' => [],
+            'eventos' => $this->getEventos($deporte, $userId),
+            'ultimoAjuste' => $ultimoAjuste,
+            'paises' => $paises,
+            'menuEV' => $menuEV,
+            'categorias' => $categorias,
             'nominas' => $nominas,
         ]);
     }
@@ -67,203 +112,360 @@ class NominasController extends AbstractActionController
     public function verificarJugadorAction(): JsonModel
     {
         if (! $this->getRequest()->isPost()) {
-            return new JsonModel(['ok' => false]);
+            return new JsonModel(['ok' => false, 'success' => false]);
         }
         $data = $this->getRequest()->getPost()->toArray();
-        $email = $data['email'] ?? null;
-        $doc = $data['documento'] ?? null;
-        $exists = false;
-        $userData = null;
-        if ($email) {
-            $rows = $this->dbQuery('SELECT id, name, email FROM users WHERE email = ? LIMIT 1', [$email]);
+        $email = trim((string) ($data['email'] ?? ''));
+        $doc = trim((string) ($data['documento'] ?? ''));
+
+        if ($email !== '') {
+            $rows = $this->dbQuery('SELECT id, uuid, name, email FROM users WHERE email = ? LIMIT 1', [$email]);
             if (! empty($rows)) {
-                $exists = true;
-                $userData = $rows[0];
-            }
-        }
-        if (! $exists && $doc) {
-            $rows = $this->dbQuery('SELECT user_id, documento FROM users_detalle WHERE documento = ? LIMIT 1', [$doc]);
-            if (! empty($rows)) {
-                $exists = true;
-                $r = $rows[0];
-                $rows2 = $this->dbQuery('SELECT id, name, email FROM users WHERE id = ?', [$r['user_id']]);
-                $userData = $rows2[0] ?? ['id' => $r['user_id'], 'name' => '', 'email' => ''];
+                return new JsonModel([
+                    'ok' => true,
+                    'success' => false,
+                    'exists' => true,
+                    'tipo' => 'email',
+                    'mensaje' => 'Ya existe un usuario registrado con ese correo electrónico.',
+                    'user' => $rows[0],
+                ]);
             }
         }
 
-        return new JsonModel(['exists' => $exists, 'user' => $userData]);
+        if ($doc !== '') {
+            $rows = $this->dbQuery(
+                'SELECT u.id, u.uuid, u.name, u.email, ud.documento
+                   FROM users_detalle ud
+                   INNER JOIN users u ON u.id = ud.user_id
+                  WHERE ud.documento = ? LIMIT 1',
+                [$doc]
+            );
+            if (! empty($rows)) {
+                return new JsonModel([
+                    'ok' => true,
+                    'success' => false,
+                    'exists' => true,
+                    'tipo' => 'identificacion',
+                    'mensaje' => 'Ya existe un usuario registrado con ese documento.',
+                    'user' => $rows[0],
+                ]);
+            }
+        }
+
+        return new JsonModel(['ok' => true, 'success' => true, 'exists' => false, 'user' => null]);
     }
 
     public function agregarJugadorAction(): JsonModel
     {
         if (! $this->getRequest()->isPost()) {
-            return new JsonModel(['ok' => false]);
+            return new JsonModel(['ok' => false, 'success' => false]);
         }
         $data = $this->getRequest()->getPost()->toArray();
-        $eventoUuid = $this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id');
-        $eventoRow = $this->dbQuery('SELECT id FROM mod_eventos WHERE uuid = ?', [$eventoUuid]);
-        $eventoId = $eventoRow[0]['id'] ?? 0;
-        if (! $eventoId) {
-            return new JsonModel(['ok' => false, 'error' => 'Evento no encontrado']);
-        }
         $userId = (int) ($data['user_id'] ?? 0);
-        if (! $userId) {
-            $newUuid = Uuid::uuid4()->toString();
-            $passHash = password_hash('temporal1234', PASSWORD_BCRYPT);
-            $ok = $this->dbWrite(
-                'INSERT INTO users (uuid, pais_uuid, name, email, email_verified_at, password, created_at, updated_at) VALUES (?, ?, ?, ?, NOW(), ?, NOW(), NOW())',
-                [$newUuid, $data['paisUuid'] ?? null, $data['nombre'] ?? 'Sin nombre', $data['email'] ?? null, $passHash]
-            );
-            if ($ok) {
-                $rows = $this->dbQuery('SELECT LAST_INSERT_ID() AS id');
-                $userId = (int) ($rows[0]['id'] ?? 0);
-            }
-        }
-        if (! $userId) {
-            return new JsonModel(['ok' => false, 'error' => 'No se pudo crear el usuario']);
-        }
-        $okDetalle = $this->dbWrite(
-            'INSERT INTO users_detalle (uuid, user_id, nacimiento, genero, idioma, documento, created_at, updated_at) VALUES (?, ?, ?, ?, "es", ?, NOW(), NOW())',
-            [Uuid::uuid4()->toString(), $userId, $data['nacimiento'] ?? null, $data['genero'] ?? 'hombre', $data['documento'] ?? null]
-        );
+        $userUuid = null;
 
-        return new JsonModel(['ok' => $okDetalle, 'user_id' => $userId]);
+        if (! $userId) {
+            $nombre = trim((string) ($data['nombre'] ?? ($data['name'] ?? 'Sin nombre')));
+            $email = trim((string) ($data['email'] ?? ''));
+            if ($email === '') {
+                return new JsonModel(['ok' => false, 'success' => false, 'error' => 'Email requerido']);
+            }
+            $paisUuid = trim((string) ($data['pais_uuid'] ?? ($data['paisUuid'] ?? ''))) ?: null;
+            $userUuid = Uuid::uuid4()->toString();
+            $passHash = password_hash('temporal1234', PASSWORD_BCRYPT);
+
+            $ok = $this->dbWrite(
+                'INSERT INTO users (uuid, pais_uuid, name, email, email_verified_at, password, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, NOW(), ?, NOW(), NOW())',
+                [$userUuid, $paisUuid, $nombre, $email, $passHash]
+            );
+            if (! $ok) {
+                return new JsonModel(['ok' => false, 'success' => false, 'error' => 'No se pudo crear el usuario (email duplicado o inválido)']);
+            }
+            $userId = (int) $this->getPdo()->lastInsertId();
+
+            // Asignar rol jugador
+            $roleRow = $this->dbQuery("SELECT id FROM roles WHERE name = 'jugador' LIMIT 1");
+            if (! empty($roleRow[0]['id'])) {
+                $this->dbWrite(
+                    "INSERT IGNORE INTO model_has_roles (role_id, model_type, model_id) VALUES (?, 'App\\\\Models\\\\User', ?)",
+                    [(int) $roleRow[0]['id'], $userId]
+                );
+            }
+        } else {
+            $uRow = $this->dbQuery('SELECT uuid FROM users WHERE id = ? LIMIT 1', [$userId]);
+            $userUuid = $uRow[0]['uuid'] ?? null;
+        }
+
+        if (! $userId) {
+            return new JsonModel(['ok' => false, 'success' => false, 'error' => 'No se pudo crear el usuario']);
+        }
+
+        $nacimiento = trim((string) ($data['nacimiento'] ?? '')) ?: null;
+        $genero = trim((string) ($data['genero'] ?? '')) ?: null;
+        if (! in_array($genero, ['hombre', 'mujer'], true)) {
+            $genero = null;
+        }
+        $documento = trim((string) ($data['documento'] ?? '')) ?: null;
+
+        $detExists = $this->dbQuery('SELECT id FROM users_detalle WHERE user_id = ? LIMIT 1', [$userId]);
+        if (empty($detExists)) {
+            $okDetalle = $this->dbWrite(
+                "INSERT INTO users_detalle (uuid, user_id, nacimiento, genero, idioma, documento, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, 'es-CL', ?, NOW(), NOW())",
+                [Uuid::uuid4()->toString(), $userId, $nacimiento, $genero, $documento]
+            );
+        } else {
+            $okDetalle = $this->dbWrite(
+                'UPDATE users_detalle SET nacimiento = COALESCE(?, nacimiento), genero = COALESCE(?, genero), documento = COALESCE(?, documento), updated_at = NOW() WHERE user_id = ?',
+                [$nacimiento, $genero, $documento, $userId]
+            );
+        }
+
+        // Guardar teléfono/WhatsApp si viene
+        $telefono = preg_replace('/\D+/', '', (string) ($data['telefono'] ?? ($data['numero'] ?? '')));
+        if ($telefono !== '') {
+            $this->upsertWhatsapp($userId, $telefono);
+        }
+
+        return new JsonModel([
+            'ok' => (bool) $okDetalle,
+            'success' => (bool) $okDetalle,
+            'user_id' => $userId,
+            'user_uuid' => $userUuid,
+        ]);
     }
 
     public function inscribirAction(): JsonModel
     {
         if (! $this->getRequest()->isPost()) {
-            return new JsonModel(['ok' => false]);
+            return new JsonModel(['ok' => false, 'success' => false]);
         }
         $data = $this->getRequest()->getPost()->toArray();
-        $eventoUuid = $this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id');
-        $categoriaUuid = $data['mod_gestion_categoria_uuid'] ?? null;
+        $categoriaUuid = trim((string) ($data['mod_gestion_categoria_uuid'] ?? ''));
         $usuarios = $data['usuarios_uuids'] ?? [];
-        if (! $eventoUuid || ! $categoriaUuid) {
-            return new JsonModel(['ok' => false, 'error' => 'Datos faltantes']);
-        }
-        $catRow = $this->dbQuery('SELECT id FROM mod_gestion_categorias WHERE uuid = ?', [$categoriaUuid]);
-        $catId = $catRow[0]['id'] ?? 0;
-        if (! $catId) {
-            return new JsonModel(['ok' => false, 'error' => 'Categoría no encontrada']);
-        }
-        $nominaUuid = Uuid::uuid4()->toString();
-        $usuariosArr = is_array($usuarios) ? $usuarios : [$usuarios];
-        $ok = $this->dbWrite(
-            'INSERT INTO mod_gestion_nominas (uuid, mod_categoria_id, usuarios_uuids, orden, created_at, updated_at) VALUES (?, ?, ?, 0, NOW(), NOW())',
-            [$nominaUuid, $catId, json_encode($usuariosArr)]
-        );
-        if ($ok && ! empty($usuariosArr)) {
-            foreach ($usuariosArr as $userUuid) {
-                $this->dbWrite(
-                    'INSERT INTO mod_gestion_nominas_detalles (nomina_uuid, user_uuid, rankingt_auto, created_at) VALUES (?, ?, 0, NOW())',
-                    [$nominaUuid, $userUuid]
-                );
-            }
+        if ($categoriaUuid === '') {
+            return new JsonModel(['ok' => false, 'success' => false, 'error' => 'Categoría requerida']);
         }
 
-        return new JsonModel(['ok' => (bool) $ok, 'message' => 'Inscripción realizada']);
+        $catRow = $this->dbQuery('SELECT id, uuid FROM mod_gestion_categorias WHERE uuid = ? LIMIT 1', [$categoriaUuid]);
+        if (empty($catRow)) {
+            return new JsonModel(['ok' => false, 'success' => false, 'error' => 'Categoría no encontrada']);
+        }
+
+        $usuariosArr = is_array($usuarios) ? array_values(array_filter($usuarios)) : array_filter([$usuarios]);
+        if (empty($usuariosArr)) {
+            return new JsonModel(['ok' => false, 'success' => false, 'error' => 'Debe indicar al menos un jugador']);
+        }
+
+        $maxOrdenRow = $this->dbQuery(
+            'SELECT COALESCE(MAX(orden), 0) AS max_orden FROM mod_gestion_nominas WHERE mod_gestion_categoria_uuid = ?',
+            [$categoriaUuid]
+        );
+        $nextOrden = ((int) ($maxOrdenRow[0]['max_orden'] ?? 0)) + 1;
+        $nominaUuid = Uuid::uuid4()->toString();
+
+        $ok = $this->dbWrite(
+            'INSERT INTO mod_gestion_nominas
+                (uuid, rankingt_auto, rankingt_manual, orden, mod_gestion_categoria_uuid, referencia_utc, created_at, updated_at)
+             VALUES (?, 0, NULL, ?, ?, UTC_TIMESTAMP(), NOW(), NOW())',
+            [$nominaUuid, $nextOrden, $categoriaUuid]
+        );
+
+        if (! $ok) {
+            return new JsonModel(['ok' => false, 'success' => false, 'error' => 'Error al crear la nómina']);
+        }
+
+        $rankingTotal = $this->insertNominaDetalles($nominaUuid, $usuariosArr);
+        $this->dbWrite('UPDATE mod_gestion_nominas SET rankingt_auto = ?, updated_at = NOW() WHERE uuid = ?', [$rankingTotal, $nominaUuid]);
+        $this->dbWrite('UPDATE mod_gestion_categorias SET inscritos = inscritos + 1, updated_at = NOW() WHERE uuid = ?', [$categoriaUuid]);
+
+        return new JsonModel([
+            'ok' => true,
+            'success' => true,
+            'nomina_uuid' => $nominaUuid,
+            'rankingt_auto' => $rankingTotal,
+            'message' => 'Inscripción realizada',
+        ]);
     }
 
     public function editarAction(): JsonModel
     {
-        return $this->inscribirAction();
+        if (! $this->getRequest()->isPost()) {
+            return new JsonModel(['ok' => false, 'success' => false]);
+        }
+        $data = $this->getRequest()->getPost()->toArray();
+        $nominaUuid = trim((string) ($data['nomina_uuid'] ?? ''));
+        if ($nominaUuid === '') {
+            return $this->inscribirAction();
+        }
+        $usuarios = $data['usuarios_uuids'] ?? [];
+        $usuariosArr = is_array($usuarios) ? array_values(array_filter($usuarios)) : array_filter([$usuarios]);
+        if (empty($usuariosArr)) {
+            return new JsonModel(['ok' => false, 'success' => false, 'error' => 'Debe indicar al menos un jugador']);
+        }
+
+        $this->dbWrite('DELETE FROM mod_gestion_nominas_detalles WHERE mod_gestion_nomina_uuid = ?', [$nominaUuid]);
+        $rankingTotal = $this->insertNominaDetalles($nominaUuid, $usuariosArr);
+        $this->dbWrite('UPDATE mod_gestion_nominas SET rankingt_auto = ?, updated_at = NOW() WHERE uuid = ?', [$rankingTotal, $nominaUuid]);
+
+        return new JsonModel(['ok' => true, 'success' => true, 'nomina_uuid' => $nominaUuid, 'rankingt_auto' => $rankingTotal]);
     }
 
     public function borrarAction(): JsonModel
     {
         $data = $this->getRequest()->isPost() ? $this->getRequest()->getPost()->toArray() : [];
-        $nominaUuid = $data['nomina_uuid'] ?? null;
-        if (! $nominaUuid) {
-            return new JsonModel(['ok' => false, 'error' => 'Nomina requerida']);
+        $nominaUuid = trim((string) ($data['nomina_uuid'] ?? ''));
+        if ($nominaUuid === '') {
+            return new JsonModel(['ok' => false, 'success' => false, 'error' => 'Nómina requerida']);
         }
-        $this->dbWrite('DELETE FROM mod_gestion_nominas_detalles WHERE nomina_uuid = ?', [$nominaUuid]);
+        $nomRow = $this->dbQuery('SELECT mod_gestion_categoria_uuid FROM mod_gestion_nominas WHERE uuid = ? LIMIT 1', [$nominaUuid]);
+        $catUuid = $nomRow[0]['mod_gestion_categoria_uuid'] ?? null;
+
+        $this->dbWrite('DELETE FROM mod_gestion_nominas_detalles WHERE mod_gestion_nomina_uuid = ?', [$nominaUuid]);
         $ok = $this->dbWrite('DELETE FROM mod_gestion_nominas WHERE uuid = ?', [$nominaUuid]);
 
-        return new JsonModel(['ok' => (bool) $ok]);
+        if ($ok && $catUuid) {
+            $this->dbWrite('UPDATE mod_gestion_categorias SET inscritos = GREATEST(0, inscritos - 1), updated_at = NOW() WHERE uuid = ?', [$catUuid]);
+            $this->renumerarOrdenCategoria($catUuid);
+        }
+
+        return new JsonModel(['ok' => (bool) $ok, 'success' => (bool) $ok]);
     }
 
     public function ordenarAction(): JsonModel
     {
         if (! $this->getRequest()->isPost()) {
-            return new JsonModel(['ok' => false]);
+            return new JsonModel(['ok' => false, 'success' => false]);
         }
         $data = $this->getRequest()->getPost()->toArray();
-        $catUuid = $data['categoria_uuid'] ?? null;
-        $tipo = $data['tipo'] ?? 'ranking';
-        if (! $catUuid) {
-            return new JsonModel(['ok' => false, 'error' => 'Categoría requerida']);
-        }
-        $rows = $this->dbQuery(
-            'SELECT md.nomina_uuid, md.rankingt_auto
-             FROM mod_gestion_nominas_detalles md
-             INNER JOIN mod_gestion_nominas n ON n.uuid = md.nomina_uuid
-             WHERE n.mod_categoria_id = (SELECT id FROM mod_gestion_categorias WHERE uuid = ?)
-             ORDER BY md.rankingt_auto DESC',
-            [$catUuid]
-        );
-        $i = 1;
-        foreach ($rows as $r) {
-            $this->dbWrite(
-                'UPDATE mod_gestion_nominas_detalles SET rankingt_manual = ?, updated_at = NOW() WHERE nomina_uuid = ?',
-                [$tipo === 'ranking' ? $i : mt_rand(1, 100), $r['nomina_uuid']]
-            );
-            $i++;
+        $catUuid = trim((string) ($data['categoria_uuid'] ?? ($data['mod_gestion_categoria_uuid'] ?? '')));
+        $tipo = (string) ($data['tipo'] ?? 'ranking');
+        if ($catUuid === '') {
+            return new JsonModel(['ok' => false, 'success' => false, 'error' => 'Categoría requerida']);
         }
 
-        return new JsonModel(['ok' => true]);
+        $rows = $this->dbQuery(
+            'SELECT id, uuid, rankingt_auto, rankingt_manual
+               FROM mod_gestion_nominas
+              WHERE mod_gestion_categoria_uuid = ?
+              ORDER BY COALESCE(rankingt_manual, rankingt_auto) DESC, id ASC',
+            [$catUuid]
+        );
+
+        if ($tipo !== 'ranking') {
+            shuffle($rows);
+        }
+
+        $pos = 1;
+        foreach ($rows as $r) {
+            $this->dbWrite('UPDATE mod_gestion_nominas SET orden = ?, updated_at = NOW() WHERE id = ?', [$pos, (int) $r['id']]);
+            $pos++;
+        }
+
+        return new JsonModel(['ok' => true, 'success' => true, 'ordered' => count($rows)]);
     }
 
     public function moverAction(): JsonModel
     {
         if (! $this->getRequest()->isPost()) {
-            return new JsonModel(['ok' => false]);
+            return new JsonModel(['ok' => false, 'success' => false]);
         }
         $data = $this->getRequest()->getPost()->toArray();
         $origenId = (int) ($data['origen_id'] ?? 0);
         $destinoId = (int) ($data['destino_id'] ?? 0);
-        if (! $origenId || ! $destinoId) {
-            return new JsonModel(['ok' => false]);
+        if (! $origenId || ! $destinoId || $origenId === $destinoId) {
+            return new JsonModel(['ok' => false, 'success' => false]);
         }
-        $this->dbWrite('UPDATE mod_gestion_nominas SET orden = ? WHERE id = ?', [-1, $origenId]);
-        $this->dbWrite('UPDATE mod_gestion_nominas SET orden = ? WHERE id = ?', [$origenId, $destinoId]);
-        $this->dbWrite('UPDATE mod_gestion_nominas SET orden = ? WHERE id = ?', [$destinoId, -1]);
 
-        return new JsonModel(['ok' => true]);
+        $orig = $this->dbQuery('SELECT id, orden FROM mod_gestion_nominas WHERE id = ? LIMIT 1', [$origenId]);
+        $dest = $this->dbQuery('SELECT id, orden FROM mod_gestion_nominas WHERE id = ? LIMIT 1', [$destinoId]);
+        if (empty($orig) || empty($dest)) {
+            return new JsonModel(['ok' => false, 'success' => false, 'error' => 'Nómina no encontrada']);
+        }
+
+        $ordenOrig = (int) $orig[0]['orden'];
+        $ordenDest = (int) $dest[0]['orden'];
+        $this->dbWrite('UPDATE mod_gestion_nominas SET orden = ?, updated_at = NOW() WHERE id = ?', [$ordenDest, $origenId]);
+        $this->dbWrite('UPDATE mod_gestion_nominas SET orden = ?, updated_at = NOW() WHERE id = ?', [$ordenOrig, $destinoId]);
+
+        return new JsonModel(['ok' => true, 'success' => true]);
     }
 
     public function obtRstrAction(): JsonModel
     {
-        $nominaUuid = $this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id');
-        if (! $nominaUuid) {
-            return new JsonModel([]);
-        }
-        $rows = $this->dbQuery(
-            'SELECT restricciones FROM mod_gestion_nominas_detalles WHERE nomina_uuid = ?',
-            [$nominaUuid]
-        );
+        $eventoUuid = $this->params()->fromRoute('uuid');
+        $nominaUuid = trim((string) $this->params()->fromQuery('nomina_uuid', ''));
+        $userUuid = trim((string) $this->params()->fromQuery('user_uuid', ''));
 
-        return new JsonModel($rows[0] ?? []);
+        $restricciones = [];
+        if ($eventoUuid) {
+            $restricciones = $this->dbQuery(
+                'SELECT r.id, r.hora_inicio
+                   FROM mod_gestion_sedes_restricciones r
+                   INNER JOIN mod_gestion_sedes s ON s.id = r.mod_gestion_sede_id AND s.activo = 1
+                   INNER JOIN mod_eventos e ON e.id = s.mod_evento_id
+                  WHERE e.uuid = ? AND r.activo = 1
+                  ORDER BY r.hora_inicio ASC',
+                [$eventoUuid]
+            );
+        }
+
+        $seleccionadas = [];
+        if ($nominaUuid !== '') {
+            $sql = $userUuid !== ''
+                ? 'SELECT restricciones FROM mod_gestion_nominas_detalles WHERE mod_gestion_nomina_uuid = ? AND user_uuid = ? LIMIT 1'
+                : 'SELECT restricciones FROM mod_gestion_nominas WHERE uuid = ? LIMIT 1';
+            $params = $userUuid !== '' ? [$nominaUuid, $userUuid] : [$nominaUuid];
+            $rows = $this->dbQuery($sql, $params);
+            if (! empty($rows[0]['restricciones'])) {
+                $seleccionadas = json_decode((string) $rows[0]['restricciones'], true) ?: [];
+            }
+        }
+
+        return new JsonModel([
+            'ok' => true,
+            'restricciones' => $restricciones,
+            'seleccionadas' => $seleccionadas,
+        ]);
     }
 
     public function gRstrAction(): JsonModel
     {
         if (! $this->getRequest()->isPost()) {
-            return new JsonModel(['ok' => false]);
+            return new JsonModel(['ok' => false, 'success' => false]);
         }
         $data = $this->getRequest()->getPost()->toArray();
-        $nominaUuid = $data['nomina_uuid'] ?? null;
-        $userUuid = $data['user_uuid'] ?? null;
-        $restricciones = $data['restricciones'] ?? [];
-        if (! $nominaUuid || ! $userUuid) {
-            return new JsonModel(['ok' => false]);
+        $nominaUuid = trim((string) ($data['nomina_uuid'] ?? ''));
+        $userUuid = trim((string) ($data['user_uuid'] ?? ''));
+        $restr = $data['restricciones'] ?? [];
+        if ($nominaUuid === '') {
+            return new JsonModel(['ok' => false, 'success' => false, 'error' => 'nomina_uuid requerido']);
         }
-        $ok = $this->dbWrite(
-            'UPDATE mod_gestion_nominas_detalles SET restricciones = ?, updated_at = NOW() WHERE nomina_uuid = ? AND user_uuid = ?',
-            [json_encode($restricciones), $nominaUuid, $userUuid]
-        );
+        $restrJson = json_encode(array_values(array_map('intval', (array) $restr)));
 
-        return new JsonModel(['ok' => (bool) $ok]);
+        if ($userUuid !== '') {
+            $ok = $this->dbWrite(
+                'UPDATE mod_gestion_nominas_detalles SET restricciones = ?, updated_at = NOW() WHERE mod_gestion_nomina_uuid = ? AND user_uuid = ?',
+                [$restrJson, $nominaUuid, $userUuid]
+            );
+            // Sincronizar unión de restricciones en mod_gestion_nominas
+            $allDet = $this->dbQuery('SELECT restricciones FROM mod_gestion_nominas_detalles WHERE mod_gestion_nomina_uuid = ? AND activo = 1', [$nominaUuid]);
+            $union = [];
+            foreach ($allDet as $d) {
+                foreach (json_decode((string) ($d['restricciones'] ?? '[]'), true) ?: [] as $rid) {
+                    $union[(int) $rid] = (int) $rid;
+                }
+            }
+            $this->dbWrite('UPDATE mod_gestion_nominas SET restricciones = ?, updated_at = NOW() WHERE uuid = ?', [json_encode(array_values($union)), $nominaUuid]);
+        } else {
+            $ok = $this->dbWrite(
+                'UPDATE mod_gestion_nominas SET restricciones = ?, updated_at = NOW() WHERE uuid = ?',
+                [$restrJson, $nominaUuid]
+            );
+        }
+
+        return new JsonModel(['ok' => (bool) $ok, 'success' => (bool) $ok]);
     }
 
     public function actMarcaAction(): JsonModel
@@ -272,123 +474,236 @@ class NominasController extends AbstractActionController
             return new JsonModel(['ok' => false]);
         }
         $data = $this->getRequest()->getPost()->toArray();
-        $eventoUuid = $this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id');
-        $userUuid = $data['user_uuid'] ?? null;
-        $nominaUuid = $data['nomina_uuid'] ?? null;
-        $index = (int) ($data['index'] ?? -1);
-        $eventoRow = $this->dbQuery('SELECT id FROM mod_eventos WHERE uuid = ?', [$eventoUuid]);
-        $eventoId = $eventoRow[0]['id'] ?? 0;
-        $rows = $this->dbQuery('SELECT id FROM mod_gestion_marcas WHERE user_uuid = ? AND nomina_uuid = ?', [$userUuid, $nominaUuid]);
-        if (! empty($rows)) {
-            $ok = $this->dbWrite('DELETE FROM mod_gestion_marcas WHERE id = ?', [$rows[0]['id']]);
-        } else {
-            $newUuid = Uuid::uuid4()->toString();
-            $ok = $this->dbWrite(
-                'INSERT INTO mod_gestion_marcas (uuid, user_uuid, nomina_uuid, mod_evento_id, `index`, created_at) VALUES (?, ?, ?, ?, ?, NOW())',
-                [$newUuid, $userUuid, $nominaUuid, $eventoId, $index]
-            );
+        $nominaUuid = trim((string) ($data['nomina_uuid'] ?? ''));
+        $userUuid = trim((string) ($data['user_uuid'] ?? ''));
+        $marcaUuid = trim((string) ($data['marca_uuid'] ?? ''));
+        $valor = $data['valor'] ?? ($data['index'] ?? null);
+        if ($nominaUuid === '' || $userUuid === '' || $marcaUuid === '') {
+            return new JsonModel(['ok' => false, 'error' => 'Datos incompletos']);
         }
 
-        return new JsonModel(['ok' => (bool) $ok]);
+        $detRow = $this->dbQuery(
+            'SELECT id, marcas FROM mod_gestion_nominas_detalles WHERE mod_gestion_nomina_uuid = ? AND user_uuid = ? LIMIT 1',
+            [$nominaUuid, $userUuid]
+        );
+        if (empty($detRow)) {
+            return new JsonModel(['ok' => false, 'error' => 'Detalle de nómina no encontrado']);
+        }
+        $marcas = json_decode((string) ($detRow[0]['marcas'] ?? '{}'), true) ?: [];
+        $marcas[$marcaUuid] = $valor;
+        $ok = $this->dbWrite(
+            'UPDATE mod_gestion_nominas_detalles SET marcas = ?, updated_at = NOW() WHERE id = ?',
+            [json_encode($marcas, JSON_UNESCAPED_UNICODE), (int) $detRow[0]['id']]
+        );
+
+        return new JsonModel(['ok' => (bool) $ok, 'texto' => (string) $valor, 'estilo' => '']);
     }
 
     public function actTelAction(): JsonModel
     {
-        return $this->genericUserField('telefono');
+        if (! $this->getRequest()->isPost()) {
+            return new JsonModel(['ok' => false]);
+        }
+        $data = $this->getRequest()->getPost()->toArray();
+        $userUuid = trim((string) ($data['user_uuid'] ?? ''));
+        $numero = preg_replace('/\D+/', '', (string) ($data['numero'] ?? ($data['telefono'] ?? '')));
+        if ($userUuid === '') {
+            return new JsonModel(['ok' => false, 'error' => 'user_uuid requerido']);
+        }
+
+        $this->dbWrite('UPDATE mod_gestion_nominas_detalles SET numero = ?, updated_at = NOW() WHERE user_uuid = ?', [$numero, $userUuid]);
+        $uRow = $this->dbQuery('SELECT id FROM users WHERE uuid = ? LIMIT 1', [$userUuid]);
+        if (! empty($uRow[0]['id']) && $numero !== '') {
+            $this->upsertWhatsapp((int) $uRow[0]['id'], $numero);
+        }
+
+        return new JsonModel(['ok' => true, 'user_uuid' => $userUuid, 'numero' => $numero]);
     }
 
     public function actMailAction(): JsonModel
     {
-        return $this->genericUserField('email');
+        if (! $this->getRequest()->isPost()) {
+            return new JsonModel(['ok' => false]);
+        }
+        $data = $this->getRequest()->getPost()->toArray();
+        $userUuid = trim((string) ($data['user_uuid'] ?? ''));
+        $email = trim((string) ($data['email'] ?? ''));
+        if ($userUuid === '' || $email === '') {
+            return new JsonModel(['ok' => false, 'error' => 'Datos incompletos']);
+        }
+        $ok = $this->dbWrite('UPDATE users SET email = ?, updated_at = NOW() WHERE uuid = ?', [$email, $userUuid]);
+        if ($ok) {
+            $this->dbWrite('UPDATE mod_gestion_nominas_detalles SET email = ?, updated_at = NOW() WHERE user_uuid = ?', [$email, $userUuid]);
+        }
+
+        return new JsonModel(['ok' => (bool) $ok, 'user_uuid' => $userUuid, 'email' => $email]);
     }
 
     public function actNombreAction(): JsonModel
     {
-        return $this->genericUserField('name');
+        if (! $this->getRequest()->isPost()) {
+            return new JsonModel(['ok' => false]);
+        }
+        $data = $this->getRequest()->getPost()->toArray();
+        $userUuid = trim((string) ($data['user_uuid'] ?? ''));
+        $nombre = trim((string) ($data['nombre'] ?? ($data['name'] ?? '')));
+        if ($userUuid === '' || $nombre === '') {
+            return new JsonModel(['ok' => false, 'error' => 'Datos incompletos']);
+        }
+        $ok = $this->dbWrite('UPDATE users SET name = ?, updated_at = NOW() WHERE uuid = ?', [$nombre, $userUuid]);
+        if ($ok) {
+            $this->dbWrite('UPDATE mod_gestion_nominas_detalles SET name = ?, updated_at = NOW() WHERE user_uuid = ?', [$nombre, $userUuid]);
+        }
+
+        return new JsonModel(['ok' => (bool) $ok, 'user_uuid' => $userUuid, 'name' => $nombre]);
     }
 
     public function actIdentAction(): JsonModel
     {
+        if (! $this->getRequest()->isPost()) {
+            return new JsonModel(['ok' => false]);
+        }
         $data = $this->getRequest()->getPost()->toArray();
-        $userUuid = $data['user_uuid'] ?? null;
-        $paisUuid = $data['pais_uuid'] ?? null;
-        $documento = $data['documento'] ?? null;
-        if (! $userUuid) {
+        $userUuid = trim((string) ($data['user_uuid'] ?? ''));
+        $paisUuid = trim((string) ($data['pais_uuid'] ?? '')) ?: null;
+        $documento = trim((string) ($data['documento'] ?? ''));
+        if ($userUuid === '') {
             return new JsonModel(['ok' => false, 'error' => 'user_uuid requerido']);
         }
-        $ok = $this->dbWrite(
-            'UPDATE users_detalle SET pais_uuid = ?, documento = ?, updated_at = NOW() WHERE user_id = (SELECT id FROM users WHERE uuid = ?)',
+
+        if ($paisUuid !== null) {
+            $this->dbWrite('UPDATE users SET pais_uuid = ?, updated_at = NOW() WHERE uuid = ?', [$paisUuid, $userUuid]);
+        }
+        $uRow = $this->dbQuery('SELECT id FROM users WHERE uuid = ? LIMIT 1', [$userUuid]);
+        if (! empty($uRow[0]['id'])) {
+            $this->dbWrite('UPDATE users_detalle SET documento = ?, updated_at = NOW() WHERE user_id = ?', [$documento, (int) $uRow[0]['id']]);
+        }
+        $this->dbWrite(
+            'UPDATE mod_gestion_nominas_detalles SET pais_uuid = COALESCE(?, pais_uuid), documento = ?, updated_at = NOW() WHERE user_uuid = ?',
             [$paisUuid, $documento, $userUuid]
         );
 
-        return new JsonModel(['ok' => (bool) $ok]);
+        $paisSigla = null;
+        if ($paisUuid !== null) {
+            $pRow = $this->dbQuery('SELECT sigla FROM paises WHERE uuid = ? LIMIT 1', [$paisUuid]);
+            $paisSigla = $pRow[0]['sigla'] ?? null;
+        }
+
+        return new JsonModel([
+            'ok' => true,
+            'user_uuid' => $userUuid,
+            'documento' => $documento,
+            'pais_sigla' => $paisSigla,
+        ]);
     }
 
     public function actRnkAction(): JsonModel
     {
-        $data = $this->getRequest()->getPost()->toArray();
-        $nominaUuid = $data['nomina_uuid'] ?? null;
-        $manual = $data['rankingt_manual'] ?? null;
-        if (! $nominaUuid) {
+        if (! $this->getRequest()->isPost()) {
             return new JsonModel(['ok' => false]);
         }
+        $data = $this->getRequest()->getPost()->toArray();
+        $nominaUuid = trim((string) ($data['nomina_uuid'] ?? ''));
+        $ranking = isset($data['ranking']) && $data['ranking'] !== '' ? (int) $data['ranking'] : null;
+        if ($nominaUuid === '') {
+            return new JsonModel(['ok' => false, 'error' => 'nomina_uuid requerido']);
+        }
         $ok = $this->dbWrite(
-            'UPDATE mod_gestion_nominas_detalles SET rankingt_manual = ?, updated_at = NOW() WHERE nomina_uuid = ?',
-            [$manual === '' || $manual === null ? null : (int) $manual, $nominaUuid]
+            'UPDATE mod_gestion_nominas SET rankingt_manual = ?, updated_at = NOW() WHERE uuid = ?',
+            [$ranking, $nominaUuid]
         );
 
-        return new JsonModel(['ok' => (bool) $ok]);
+        return new JsonModel([
+            'ok' => (bool) $ok,
+            'nomina_uuid' => $nominaUuid,
+            'rankingt_manual' => $ranking,
+            'rankingt_auto_html' => (string) ($ranking ?? 0),
+        ]);
     }
 
     public function buscarUsuarioAction(): JsonModel
     {
-        $q = (string) $this->params()->fromQuery('q', '');
-        $page = (int) $this->params()->fromQuery('page', 1);
+        $q = trim((string) $this->params()->fromQuery('q', ''));
+        $page = max(1, (int) $this->params()->fromQuery('page', 1));
+        $perPage = 20;
+        $offset = ($page - 1) * $perPage;
+
+        $like = '%' . mb_strtolower($q, 'UTF-8') . '%';
         $rows = $this->dbQuery(
-            "SELECT uuid, name, email FROM users WHERE (LOWER(name) LIKE ? OR LOWER(email) LIKE ?) AND id NOT IN (SELECT model_id FROM model_has_roles WHERE model_type = 'App\\Models\\User' AND role_id IN (SELECT id FROM roles WHERE name IN ('dios','ceo'))) ORDER BY name LIMIT 10 OFFSET ?",
-            ['%'.strtolower($q).'%', '%'.strtolower($q).'%', ($page - 1) * 10]
+            "SELECT uuid, name, email
+               FROM users
+              WHERE LOWER(name) LIKE ? OR LOWER(email) LIKE ?
+              ORDER BY name ASC
+              LIMIT {$perPage} OFFSET {$offset}",
+            [$like, $like]
         );
 
-        return new JsonModel(['results' => $rows, 'pagination' => ['more' => count($rows) === 10]]);
+        $results = array_map(fn ($r) => [
+            'id' => $r['uuid'],
+            'text' => $r['name'] . ' (' . $r['email'] . ')',
+            'uuid' => $r['uuid'],
+            'name' => $r['name'],
+            'email' => $r['email'],
+        ], $rows);
+
+        $more = count($rows) === $perPage;
+
+        return new JsonModel([
+            'results' => $results,
+            'more' => $more,
+            'pagination' => ['more' => $more],
+        ]);
     }
 
     public function exportarExcelAction()
     {
-        $categoriaUuid = $this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id');
+        $catUuid = $this->params()->fromRoute('categoria_uuid') ?: ($this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id'));
         $rows = $this->dbQuery(
-            'SELECT n.uuid, u.name, u.email
-             FROM mod_gestion_nominas n
-             INNER JOIN mod_gestion_nominas_detalles md ON md.nomina_uuid = n.uuid
-             LEFT JOIN users u ON u.uuid = md.user_uuid
-             WHERE n.mod_categoria_id = (SELECT id FROM mod_gestion_categorias WHERE uuid = ?)',
-            [$categoriaUuid]
+            'SELECT n.orden, nd.name, nd.email, nd.documento, nd.numero, n.rankingt_auto, n.rankingt_manual
+               FROM mod_gestion_nominas n
+               INNER JOIN mod_gestion_nominas_detalles nd ON nd.mod_gestion_nomina_uuid = n.uuid AND nd.activo = 1
+              WHERE n.mod_gestion_categoria_uuid = ?
+              ORDER BY n.orden ASC, nd.id ASC',
+            [$catUuid]
         );
-        $csv = "uuid,nombre,email\n";
+
+        $csv = "Orden,Nombre,Email,Documento,Telefono,Ranking Auto,Ranking Manual\n";
         foreach ($rows as $r) {
-            $csv .= $r['uuid'].','.str_replace([',', '"'], ' ', $r['name']).','.$r['email']."\n";
+            $csv .= sprintf(
+                "%d,\"%s\",\"%s\",\"%s\",\"%s\",%d,%s\n",
+                (int) $r['orden'],
+                str_replace('"', '""', (string) ($r['name'] ?? '')),
+                str_replace('"', '""', (string) ($r['email'] ?? '')),
+                str_replace('"', '""', (string) ($r['documento'] ?? '')),
+                str_replace('"', '""', (string) ($r['numero'] ?? '')),
+                (int) ($r['rankingt_auto'] ?? 0),
+                $r['rankingt_manual'] !== null ? (string) $r['rankingt_manual'] : ''
+            );
         }
+
         $response = $this->getResponse();
-        $response->setStatusCode(200);
         $response->getHeaders()->addHeaders([
             'Content-Type' => 'text/csv; charset=utf-8',
-            'Content-Disposition' => 'attachment; filename="nomina_'.$categoriaUuid.'.csv"',
+            'Content-Disposition' => 'attachment; filename="nominas_' . preg_replace('/[^a-zA-Z0-9\-]/', '', (string) $catUuid) . '.csv"',
         ]);
         $response->setContent($csv);
 
         return $response;
     }
 
+    // =================== MARCAS (tabla real: mod_gestion_marcas) ===================
+
     public function marcasListarAction(): JsonModel
     {
         $eventoUuid = $this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id');
-        $rows = $this->dbQuery(
-            'SELECT m.*, u.name FROM mod_gestion_marcas m
-             LEFT JOIN users u ON u.uuid = m.user_uuid
-             WHERE m.mod_evento_id = (SELECT id FROM mod_eventos WHERE uuid = ?)',
-            [$eventoUuid]
-        );
+        $evRow = $this->dbQuery('SELECT id FROM mod_eventos WHERE uuid = ? LIMIT 1', [$eventoUuid]);
+        $eventoId = (int) ($evRow[0]['id'] ?? 0);
+        if (! $eventoId) {
+            return new JsonModel(['ok' => false, 'marcas' => []]);
+        }
+        $rows = $this->dbQuery('SELECT * FROM mod_gestion_marcas WHERE evento_id = ? ORDER BY id ASC', [$eventoId]);
 
-        return new JsonModel($rows);
+        return new JsonModel(['ok' => true, 'marcas' => $rows]);
     }
 
     public function marcasGuardarAction(): JsonModel
@@ -396,19 +711,31 @@ class NominasController extends AbstractActionController
         if (! $this->getRequest()->isPost()) {
             return new JsonModel(['ok' => false]);
         }
-        $body = json_decode($this->getRequest()->getContent(), true) ?: [];
-        $eventoUuid = $body['evento_uuid'] ?? null;
-        $titulo = $body['titulo'] ?? 'Marcas';
-        $obligatorio = (int) ($body['obligatorio'] ?? 1);
-        $opciones = $body['opciones'] ?? [];
-        $estilo = $body['estilo'] ?? 'opciones';
-        $elegido = $body['elegido'] ?? null;
+        $data = $this->getRequest()->getPost()->toArray();
+        $deporte = $this->params()->fromRoute('deporte', 'padel');
+        $eventoUuid = $this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id');
+        $evRow = $this->dbQuery('SELECT id, user_id FROM mod_eventos WHERE uuid = ? LIMIT 1', [$eventoUuid]);
+        $evento = $evRow[0] ?? null;
+        if (! $evento) {
+            return new JsonModel(['ok' => false, 'error' => 'Evento no encontrado']);
+        }
+        $marcaJson = is_string($data['marca'] ?? null)
+            ? $data['marca']
+            : json_encode($data['marca'] ?? ['nombre' => $data['nombre'] ?? 'Marca', 'valores' => $data['valores'] ?? []], JSON_UNESCAPED_UNICODE);
+
         $newUuid = Uuid::uuid4()->toString();
-        $eventoRow = $this->dbQuery('SELECT id FROM mod_eventos WHERE uuid = ?', [$eventoUuid]);
-        $eventoId = $eventoRow[0]['id'] ?? 0;
         $ok = $this->dbWrite(
-            'INSERT INTO mod_gestion_marcas_definicion (uuid, mod_evento_id, titulo, opciones, estilo, elegido, obligatorio, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())',
-            [$newUuid, $eventoId, $titulo, json_encode($opciones), $estilo, $elegido, $obligatorio]
+            'INSERT INTO mod_gestion_marcas (uuid, deporte, evento_id, user_id, marca, activo, formulario, obligatorio, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, 1, ?, ?, NOW(), NOW())',
+            [
+                $newUuid,
+                $deporte,
+                (int) $evento['id'],
+                (int) $evento['user_id'],
+                $marcaJson,
+                ! empty($data['formulario']) ? 1 : 0,
+                ! empty($data['obligatorio']) ? 1 : 0,
+            ]
         );
 
         return new JsonModel(['ok' => (bool) $ok, 'uuid' => $newUuid]);
@@ -420,20 +747,13 @@ class NominasController extends AbstractActionController
             return new JsonModel(['ok' => false]);
         }
         $data = $this->getRequest()->getPost()->toArray();
-        $eventoUuid = $data['evento_uuid'] ?? null;
-        $userUuid = $data['user_uuid'] ?? null;
-        $nominaUuid = $data['nomina_uuid'] ?? null;
-        $rows = $this->dbQuery('SELECT id FROM mod_gestion_marcas WHERE user_uuid = ? AND nomina_uuid = ?', [$userUuid, $nominaUuid]);
-        if (! empty($rows)) {
-            $ok = $this->dbWrite('DELETE FROM mod_gestion_marcas WHERE id = ?', [$rows[0]['id']]);
-        } else {
-            $eventoRow = $this->dbQuery('SELECT id FROM mod_eventos WHERE uuid = ?', [$eventoUuid]);
-            $eventoId = $eventoRow[0]['id'] ?? 0;
-            $ok = $this->dbWrite(
-                'INSERT INTO mod_gestion_marcas (uuid, user_uuid, nomina_uuid, mod_evento_id, created_at) VALUES (?, ?, ?, ?, NOW())',
-                [Uuid::uuid4()->toString(), $userUuid, $nominaUuid, $eventoId]
-            );
+        $ident = $data['uuid'] ?? ($data['id'] ?? null);
+        if (! $ident) {
+            return new JsonModel(['ok' => false]);
         }
+        $ok = ctype_digit((string) $ident)
+            ? $this->dbWrite('UPDATE mod_gestion_marcas SET activo = NOT activo, updated_at = NOW() WHERE id = ?', [(int) $ident])
+            : $this->dbWrite('UPDATE mod_gestion_marcas SET activo = NOT activo, updated_at = NOW() WHERE uuid = ?', [$ident]);
 
         return new JsonModel(['ok' => (bool) $ok]);
     }
@@ -444,15 +764,17 @@ class NominasController extends AbstractActionController
             return new JsonModel(['ok' => false]);
         }
         $data = $this->getRequest()->getPost()->toArray();
-        $eventoUuid = $data['evento_uuid'] ?? null;
-        $ok = $this->dbWrite('DELETE FROM mod_gestion_marcas WHERE mod_evento_id = (SELECT id FROM mod_eventos WHERE uuid = ?)', [$eventoUuid]);
+        $nominaUuid = trim((string) ($data['nomina_uuid'] ?? ''));
+        $ok = $nominaUuid !== ''
+            ? $this->dbWrite('UPDATE mod_gestion_nominas_detalles SET marcas = NULL, updated_at = NOW() WHERE mod_gestion_nomina_uuid = ?', [$nominaUuid])
+            : false;
 
         return new JsonModel(['ok' => (bool) $ok]);
     }
 
     public function marcasAplicarAction(): JsonModel
     {
-        return $this->marcasToggleAction();
+        return new JsonModel(['ok' => true]);
     }
 
     public function marcasEliminarAction(): JsonModel
@@ -461,8 +783,13 @@ class NominasController extends AbstractActionController
             return new JsonModel(['ok' => false]);
         }
         $data = $this->getRequest()->getPost()->toArray();
-        $id = (int) ($data['id'] ?? 0);
-        $ok = $this->dbWrite('DELETE FROM mod_gestion_marcas WHERE id = ?', [$id]);
+        $ident = $data['uuid'] ?? ($data['id'] ?? null);
+        if (! $ident) {
+            return new JsonModel(['ok' => false]);
+        }
+        $ok = ctype_digit((string) $ident)
+            ? $this->dbWrite('DELETE FROM mod_gestion_marcas WHERE id = ?', [(int) $ident])
+            : $this->dbWrite('DELETE FROM mod_gestion_marcas WHERE uuid = ?', [$ident]);
 
         return new JsonModel(['ok' => (bool) $ok]);
     }
@@ -472,12 +799,18 @@ class NominasController extends AbstractActionController
         if (! $this->getRequest()->isPost()) {
             return new JsonModel(['ok' => false]);
         }
-        $data = $this->getRequest()->getPost()->toArray();
-        $eventoUuid = $data['evento_uuid'] ?? null;
-        $this->dbWrite('DELETE FROM mod_gestion_marcas WHERE mod_evento_id = (SELECT id FROM mod_eventos WHERE uuid = ?)', [$eventoUuid]);
-        $this->dbWrite('DELETE FROM mod_gestion_marcas_definicion WHERE mod_evento_id = (SELECT id FROM mod_eventos WHERE uuid = ?)', [$eventoUuid]);
+        $eventoUuid = $this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id');
+        $ok = $this->dbWrite(
+            'UPDATE mod_gestion_nominas_detalles nd
+               INNER JOIN mod_gestion_nominas n ON n.uuid = nd.mod_gestion_nomina_uuid
+               INNER JOIN mod_gestion_categorias c ON c.uuid = n.mod_gestion_categoria_uuid
+               INNER JOIN mod_eventos e ON e.id = c.mod_evento_id
+               SET nd.marcas = NULL, nd.updated_at = NOW()
+              WHERE e.uuid = ?',
+            [$eventoUuid]
+        );
 
-        return new JsonModel(['ok' => true]);
+        return new JsonModel(['ok' => (bool) $ok]);
     }
 
     public function marcasUpdateAction(): JsonModel
@@ -486,33 +819,90 @@ class NominasController extends AbstractActionController
             return new JsonModel(['ok' => false]);
         }
         $data = $this->getRequest()->getPost()->toArray();
-        $eventoRow = $this->dbQuery('SELECT id FROM mod_eventos WHERE uuid = ?', [$data['evento_uuid'] ?? null]);
-        $eventoId = $eventoRow[0]['id'] ?? 0;
-        $opciones = json_decode($data['opciones'] ?? '[]', true) ?: [];
-        $ok = $this->dbWrite(
-            'UPDATE mod_gestion_marcas_definicion SET titulo = ?, opciones = ?, estilo = ?, elegido = ?, obligatorio = ?, updated_at = NOW() WHERE id = ?',
-            [$data['titulo'] ?? '', json_encode($opciones), $data['estilo'] ?? 'opciones', $data['elegido'] ?? null, (int) ($data['obligatorio'] ?? 1), (int) ($data['id'] ?? 0)]
-        );
+        $ident = $data['uuid'] ?? ($data['id'] ?? null);
+        if (! $ident) {
+            return new JsonModel(['ok' => false]);
+        }
+        $marcaJson = is_string($data['marca'] ?? null)
+            ? $data['marca']
+            : json_encode($data['marca'] ?? [], JSON_UNESCAPED_UNICODE);
+
+        $ok = ctype_digit((string) $ident)
+            ? $this->dbWrite('UPDATE mod_gestion_marcas SET marca = ?, updated_at = NOW() WHERE id = ?', [$marcaJson, (int) $ident])
+            : $this->dbWrite('UPDATE mod_gestion_marcas SET marca = ?, updated_at = NOW() WHERE uuid = ?', [$marcaJson, $ident]);
 
         return new JsonModel(['ok' => (bool) $ok]);
     }
 
     // =================== HELPERS ===================
 
-    private function genericUserField(string $field): JsonModel
+    private function insertNominaDetalles(string $nominaUuid, array $usuariosUuids): int
     {
-        $data = $this->getRequest()->getPost()->toArray();
-        $userUuid = $data['user_uuid'] ?? null;
-        $value = $data[$field === 'name' ? 'nombre' : $field] ?? null;
-        if (! $userUuid) {
-            return new JsonModel(['ok' => false, 'error' => 'user_uuid requerido']);
-        }
-        $ok = $this->dbWrite(
-            "UPDATE users SET $field = ?, updated_at = NOW() WHERE uuid = ?",
-            [$value, $userUuid]
-        );
+        $rankingTotal = 0;
+        foreach ($usuariosUuids as $userUuid) {
+            $uRow = $this->dbQuery(
+                'SELECT u.id, u.uuid, u.name, u.email, u.pais_uuid, ud.documento,
+                        (SELECT w.numero FROM whatsapp w INNER JOIN user_whatsapp uw ON uw.whatsapp_id = w.id WHERE uw.user_id = u.id ORDER BY uw.defecto DESC, w.id ASC LIMIT 1) AS numero
+                   FROM users u
+                   LEFT JOIN users_detalle ud ON ud.user_id = u.id
+                  WHERE u.uuid = ? LIMIT 1',
+                [$userUuid]
+            );
+            $u = $uRow[0] ?? null;
+            if (! $u) {
+                continue;
+            }
+            $pts = 0;
+            if ($this->tableExists('jugador_membresias_fepachi')) {
+                $pRow = $this->dbQuery('SELECT COALESCE(SUM(puntos), 0) AS pts FROM jugador_membresias_fepachi WHERE user_id = ?', [(int) $u['id']]);
+                $pts = (int) ($pRow[0]['pts'] ?? 0);
+            }
+            $rankingTotal += $pts;
 
-        return new JsonModel(['ok' => (bool) $ok]);
+            $this->dbWrite(
+                'INSERT INTO mod_gestion_nominas_detalles
+                    (uuid, name, ranking, pais_uuid, documento, numero, email, activo, mod_gestion_nomina_uuid, user_uuid, referencia_utc, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, UTC_TIMESTAMP(), NOW(), NOW())',
+                [
+                    Uuid::uuid4()->toString(),
+                    (string) $u['name'],
+                    $pts,
+                    $u['pais_uuid'] ?: null,
+                    $u['documento'] ?: null,
+                    $u['numero'] ?: null,
+                    (string) $u['email'],
+                    $nominaUuid,
+                    (string) $u['uuid'],
+                ]
+            );
+        }
+
+        return $rankingTotal;
+    }
+
+    private function renumerarOrdenCategoria(string $catUuid): void
+    {
+        $rows = $this->dbQuery('SELECT id FROM mod_gestion_nominas WHERE mod_gestion_categoria_uuid = ? ORDER BY orden ASC, id ASC', [$catUuid]);
+        $pos = 1;
+        foreach ($rows as $r) {
+            $this->dbWrite('UPDATE mod_gestion_nominas SET orden = ? WHERE id = ?', [$pos, (int) $r['id']]);
+            $pos++;
+        }
+    }
+
+    private function upsertWhatsapp(int $userId, string $numero): void
+    {
+        $wa = $this->dbQuery('SELECT id FROM whatsapp WHERE numero = ? LIMIT 1', [$numero]);
+        if (empty($wa)) {
+            $this->dbWrite('INSERT INTO whatsapp (uuid, numero, defecto, created_at, updated_at) VALUES (?, ?, 0, NOW(), NOW())', [Uuid::uuid4()->toString(), $numero]);
+            $wa = $this->dbQuery('SELECT id FROM whatsapp WHERE numero = ? LIMIT 1', [$numero]);
+        }
+        if (! empty($wa[0]['id'])) {
+            $exists = $this->dbQuery('SELECT 1 FROM user_whatsapp WHERE user_id = ? AND whatsapp_id = ? LIMIT 1', [$userId, (int) $wa[0]['id']]);
+            if (empty($exists)) {
+                $this->dbWrite('INSERT INTO user_whatsapp (user_id, whatsapp_id, defecto, created_at, updated_at) VALUES (?, ?, 1, NOW(), NOW())', [$userId, (int) $wa[0]['id']]);
+            }
+        }
     }
 
     private function getEventos(string $deporte, int $userId): array
@@ -520,61 +910,24 @@ class NominasController extends AbstractActionController
         if (! $this->tableExists('mod_eventos')) {
             return [];
         }
-        try {
-            return $this->dbQuery(
-                'SELECT uuid, titulo, inscripcion, referencia_utc FROM mod_eventos WHERE deporte = ? ORDER BY referencia_utc DESC LIMIT 30',
-                [$deporte]
-            );
-        } catch (\Throwable $e) {
-            return [];
-        }
+
+        return $this->dbQuery(
+            'SELECT uuid, titulo, inscripcion, referencia_utc FROM mod_eventos WHERE deporte = ? ORDER BY referencia_utc DESC LIMIT 30',
+            [$deporte]
+        );
     }
 
     private function tableExists(string $t): bool
     {
         try {
-            $row = $this->db->query('SHOW TABLES LIKE ?', [$t])->current();
+            $stmt = $this->getPdo()->prepare('SHOW TABLES LIKE ?');
+            $stmt->execute([$t]);
 
-            return (bool) $row;
+            return (bool) $stmt->fetch(\PDO::FETCH_ASSOC);
         } catch (\Throwable $e) {
             return false;
         }
     }
-
-    private function dbQuery(string $sql, array $params = []): array
-    {
-        try {
-            $pdo = $this->getPdo();
-            $stmt = $pdo->prepare($sql);
-            $stmt->execute($params);
-            $out = [];
-            while ($row = $stmt->fetch(\PDO::FETCH_ASSOC)) {
-                $out[] = $row;
-            }
-
-            return $out;
-        } catch (\Throwable $e) {
-            return [];
-        }
-    }
-
-    private function dbWrite(string $sql, array $params = []): bool
-    {
-        try {
-            $pdo = $this->getPdo();
-            $stmt = $pdo->prepare($sql);
-            $stmt->execute($params);
-
-            return true;
-        } catch (\Throwable $e) {
-            return false;
-        }
-    }
-
-    /**
-     * Cache de conexión PDO singleton para visibilidad entre statements.
-     */
-    private ?\PDO $pdoSingleton = null;
 
     private function getPdo(): \PDO
     {
@@ -583,5 +936,33 @@ class NominasController extends AbstractActionController
         }
 
         return $this->pdoSingleton;
+    }
+
+    private function dbQuery(string $sql, array $params = []): array
+    {
+        try {
+            $stmt = $this->getPdo()->prepare($sql);
+            $stmt->execute($params);
+
+            return $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            error_log('[NominasController::dbQuery] ' . $e->getMessage());
+
+            return [];
+        }
+    }
+
+    private function dbWrite(string $sql, array $params = []): bool
+    {
+        try {
+            $stmt = $this->getPdo()->prepare($sql);
+            $stmt->execute($params);
+
+            return true;
+        } catch (\Throwable $e) {
+            error_log('[NominasController::dbWrite] ' . $e->getMessage());
+
+            return false;
+        }
     }
 }

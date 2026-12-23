@@ -68,7 +68,7 @@ $paises = $this->paises;
             <div class="card">
                 <div class="card-body">
                     <div class="app-form">
-                        <?php $bloqueados = (array)($ultimoAjuste['campos_bloqueados'] ?? []); ?>
+                        <?php $bloqueados = is_string($ultimoAjuste['campos_bloqueados'] ?? null) ? (json_decode($ultimoAjuste['campos_bloqueados'], true) ?: []) : (array)($ultimoAjuste['campos_bloqueados'] ?? []); ?>
                         <form method="POST" action="<?= $this->url('ligas.ajustes.guardar', ['deporte' => $deporte]) ?>" enctype="multipart/form-data">
                             <input type="hidden" name="uuid" value="<?= $evento['uuid'] ?? '' ?>">
                             <div class="row">

@@ -17,15 +17,22 @@ $menuEV = $this->menuEV ?? (object)[
     'logs'           => true
 ];
 
-$deporteLower = strtolower($deporte);
+$deporteLower = strtolower((string) $deporte);
+$evUuid = (string) ($menuEV->uuid ?? ($evento['uuid'] ?? ''));
+$routeParams = ['deporte' => $deporteLower];
+if ($evUuid !== '' && $evUuid !== '1234') {
+    $routeParams['uuid'] = $evUuid;
+}
 // Se agrega '/' final para que el match también funcione en la ruta base
 // (p.ej. '/ligas/futbol/ajustes' sin slash final), no solo en subrutas.
-$uri = $_SERVER['REQUEST_URI'] . '/';
+$uri = ($_SERVER['REQUEST_URI'] ?? '') . '/';
 
 $items = [
     [
         'match' => '/ajustes/',
-        'href'  => '/ligas/' . $deporteLower . '/ajustes',
+        'href'  => isset($routeParams['uuid'])
+            ? $this->url('ligas.ajustes.edit', $routeParams)
+            : $this->url('ligas.ajustes', ['deporte' => $deporteLower]),
         'icon'  => 'ph-gear',
         'label' => 'Ajustes Generales',
         'hint'  => 'Configuración básica',
@@ -33,7 +40,7 @@ $items = [
     ],
     [
         'match' => '/sedes/',
-        'href'  => $this->url('ligas.sedes', ['deporte' => $deporteLower]),
+        'href'  => $this->url('ligas.sedes', $routeParams),
         'icon'  => 'ph-buildings',
         'label' => 'Días y Sedes',
         'hint'  => 'Ubicaciones y horarios',
@@ -41,7 +48,7 @@ $items = [
     ],
     [
         'match' => '/categorias/',
-        'href'  => $this->url('ligas.categorias', ['deporte' => $deporteLower]),
+        'href'  => $this->url('ligas.categorias', $routeParams),
         'icon'  => 'ph-list-checks',
         'label' => 'Categorías y Reglas',
         'hint'  => 'Definición de normativas',
@@ -49,7 +56,7 @@ $items = [
     ],
     [
         'match' => '/nominas/',
-        'href'  => $this->url('ligas.nominas', ['deporte' => $deporteLower]),
+        'href'  => $this->url('ligas.nominas', $routeParams),
         'icon'  => 'ph-users-three',
         'label' => 'Nóminas',
         'hint'  => 'Jugadores inscritos',
@@ -57,7 +64,7 @@ $items = [
     ],
     [
         'match' => '/fixture/',
-        'href'  => $this->url('ligas.fixture', ['deporte' => $deporteLower]),
+        'href'  => $this->url('ligas.fixture', $routeParams),
         'icon'  => 'ph-calendar',
         'label' => 'Programación',
         'hint'  => 'Calendario de eventos',
@@ -65,7 +72,7 @@ $items = [
     ],
     [
         'match' => '/ranking/',
-        'href'  => $this->url('ligas.ranking', ['deporte' => $deporteLower]),
+        'href'  => $this->url('ligas.ranking', $routeParams),
         'icon'  => 'ph-trophy',
         'label' => 'Ranking',
         'hint'  => 'Clasificaciones',
@@ -73,7 +80,7 @@ $items = [
     ],
     [
         'match' => '/notificaciones/',
-        'href'  => $this->url('ligas.notificaciones', ['deporte' => $deporteLower]),
+        'href'  => $this->url('ligas.notificaciones', $routeParams),
         'icon'  => 'ph-bell',
         'label' => 'Notificaciones',
         'hint'  => 'Alertas y comunicaciones',
@@ -81,7 +88,7 @@ $items = [
     ],
     [
         'match' => '/logs/',
-        'href'  => $this->url('ligas.logs', ['deporte' => $deporteLower]),
+        'href'  => $this->url('ligas.logs', $routeParams),
         'icon'  => 'ph-list-magnifying-glass',
         'label' => 'Logs',
         'hint'  => 'Historial de actividades',

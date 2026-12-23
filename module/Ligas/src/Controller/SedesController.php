@@ -36,30 +36,51 @@ class SedesController extends AbstractActionController
 
         if ($uuid) {
             $eventoResult = $this->dbQuery(
-                'SELECT e.* FROM mod_eventos e
-                 INNER JOIN evento_user eu ON eu.mod_evento_id = e.id
-                 WHERE e.uuid = ? AND eu.user_id = ?
-                 LIMIT 1',
-                [$uuid, $identity['id'] ?? 0]
+                'SELECT e.* FROM mod_eventos e WHERE e.uuid = ? LIMIT 1',
+                [$uuid]
             );
-            $eventoRow = $eventoResult[0] ?? null;
-            $evento = $eventoRow ?: null;
+            $evento = $eventoResult[0] ?? null;
 
             if ($evento) {
-                $slResult = $this->dbQuery(
+                $sedesRows = $this->dbQuery(
+                    'SELECT * FROM mod_gestion_sedes
+                      WHERE mod_evento_id = ? AND activo = 1
+                      ORDER BY fecha_inicio ASC',
+                    [(int) $evento['id']]
+                );
+                foreach ($sedesRows as &$sedeRow) {
+                    $sedeId = (int) $sedeRow['id'];
+                    $sedeRow['canchas'] = $this->dbQuery(
+                        'SELECT sc.*, sl.nombre AS sede_nombre, sl.direccion AS sede_direccion
+                           FROM mod_gestion_sedes_canchas sc
+                           LEFT JOIN mod_gestion_sedes_listas sl ON sl.uuid = sc.sede_lista_uuid
+                          WHERE sc.mod_gestion_sede_id = ? AND sc.activo = 1
+                          ORDER BY sc.id ASC',
+                        [$sedeId]
+                    );
+                    $sedeRow['restricciones'] = $this->dbQuery(
+                        'SELECT * FROM mod_gestion_sedes_restricciones
+                          WHERE mod_gestion_sede_id = ? AND activo = 1
+                          ORDER BY hora_inicio ASC',
+                        [$sedeId]
+                    );
+                }
+                unset($sedeRow);
+                $sedes = $sedesRows;
+
+                $sedesLista = $this->dbQuery(
                     'SELECT * FROM mod_gestion_sedes_listas
-                     WHERE deporte = ?
-                     ORDER BY nombre ASC',
+                      WHERE deporte = ?
+                      ORDER BY nombre ASC',
                     [$deporte]
                 );
-                $sedesLista = $slResult;
             }
         }
 
         $menuEV = (object) [
-            'uuid' => $uuid ?? '',
-            'sedes' => true, 'categorias' => true, 'nominas' => true,
-            'fixture' => true, 'ranking' => true, 'notificaciones' => true, 'logs' => true,
+            'uuid' => $evento['uuid'] ?? ($uuid ?? ''),
+            'sedes' => (bool) $evento, 'categorias' => (bool) $evento, 'nominas' => (bool) $evento,
+            'fixture' => (bool) $evento, 'ranking' => (bool) $evento, 'notificaciones' => (bool) $evento, 'logs' => (bool) $evento,
         ];
 
         return new ViewModel([
@@ -90,21 +111,21 @@ class SedesController extends AbstractActionController
         if (! $fechaInicio || ! $fechaCierre) {
             return new JsonModel(['ok' => false, 'error' => 'Fechas requeridas']);
         }
+        if (strtotime((string) $fechaCierre) <= strtotime((string) $fechaInicio)) {
+            return new JsonModel(['ok' => false, 'error' => 'La fecha de cierre debe ser posterior a la de inicio']);
+        }
         $newUuid = Uuid::uuid4()->toString();
-        $identity = $this->auth->getIdentity();
-        $userId = $identity['id'] ?? 0;
-        // Find evento_id
         $eventoRow = $this->dbQuery(
             'SELECT id FROM mod_eventos WHERE uuid = ?',
             [$uuid]
         );
-        $eventoId = $eventoRow[0]['id'] ?? 0;
+        $eventoId = (int) ($eventoRow[0]['id'] ?? 0);
         if (! $eventoId) {
             return new JsonModel(['ok' => false, 'error' => 'Evento no encontrado']);
         }
         $ok = $this->dbWrite(
-            'INSERT INTO mod_gestion_sedes (uuid, mod_evento_id, fecha_inicio, fecha_cierre, activo, created_at, updated_at)
-             VALUES (?, ?, ?, ?, 1, NOW(), NOW())',
+            'INSERT INTO mod_gestion_sedes (uuid, mod_evento_id, fecha_inicio, fecha_cierre, referencia_utc, activo, created_at, updated_at)
+             VALUES (?, ?, ?, ?, UTC_TIMESTAMP(), 1, NOW(), NOW())',
             [$newUuid, $eventoId, $fechaInicio, $fechaCierre]
         );
 
@@ -120,22 +141,23 @@ class SedesController extends AbstractActionController
         if (! $this->getRequest()->isPost()) {
             return new JsonModel(['ok' => false, 'error' => 'Método no permitido']);
         }
-        $deporte = $this->params()->fromRoute('deporte', 'padel');
         $post = $this->getRequest()->getPost()->toArray();
         $sedeId = (int) ($post['mod_gestion_sede_id'] ?? 0);
-        $sedeListaUuid = $post['sede_lista_uuid'] ?? null;
-        $cantidad = (int) ($post['cantidad'] ?? 1);
-        if (! $sedeId || ! $sedeListaUuid) {
+        $sedeListaUuid = trim((string) ($post['sede_lista_uuid'] ?? ''));
+        $cantidad = max(1, (int) ($post['cantidad'] ?? 1));
+        if (! $sedeId || $sedeListaUuid === '') {
             return new JsonModel(['ok' => false, 'error' => 'Datos requeridos']);
         }
+        $canchaUuid = Uuid::uuid4()->toString();
         $ok = $this->dbWrite(
-            'INSERT INTO mod_gestion_sedes_canchas (sede_lista_uuid, mod_gestion_sede_id, cantidad, activo, created_at, updated_at)
-             VALUES (?, ?, ?, 1, NOW(), NOW())',
-            [$sedeListaUuid, $sedeId, $cantidad]
+            'INSERT INTO mod_gestion_sedes_canchas (uuid, sede_lista_uuid, mod_gestion_sede_id, cantidad, activo, created_at, updated_at)
+             VALUES (?, ?, ?, ?, 1, NOW(), NOW())',
+            [$canchaUuid, $sedeListaUuid, $sedeId, $cantidad]
         );
 
         return new JsonModel([
             'ok' => (bool) $ok,
+            'uuid' => $canchaUuid,
             'message' => $ok ? 'Cancha agregada' : 'Error al agregar',
         ]);
     }
@@ -145,15 +167,14 @@ class SedesController extends AbstractActionController
         if (! $this->getRequest()->isPost()) {
             return new JsonModel(['ok' => false, 'error' => 'Método no permitido']);
         }
-        $deporte = $this->params()->fromRoute('deporte', 'padel');
         $post = $this->getRequest()->getPost()->toArray();
         $sedeId = (int) ($post['mod_gestion_sede_id'] ?? 0);
         $horas = (array) ($post['hora_inicio'] ?? []);
-        if (! $sedeId || empty($horas)) {
-            return new JsonModel(['ok' => false, 'error' => 'Datos requeridos']);
+        if (! $sedeId) {
+            return new JsonModel(['ok' => false, 'error' => 'Sede requerida']);
         }
-        // Borrar restricciones existentes y crear nuevas
-        $this->dbWrite('DELETE FROM mod_gestion_sedes_restricciones WHERE mod_gestion_sede_id = ?', [$sedeId]);
+        // Soft-delete de restricciones previas para preservar integridad referencial con nóminas
+        $this->dbWrite('UPDATE mod_gestion_sedes_restricciones SET activo = 0, updated_at = NOW() WHERE mod_gestion_sede_id = ?', [$sedeId]);
         $ok = true;
         foreach ($horas as $h) {
             $h = trim((string) $h);
@@ -161,8 +182,9 @@ class SedesController extends AbstractActionController
                 continue;
             }
             $r = $this->dbWrite(
-                'INSERT INTO mod_gestion_sedes_restricciones (mod_gestion_sede_id, hora_inicio, activo, created_at, updated_at) VALUES (?, ?, 1, NOW(), NOW())',
-                [$sedeId, $h]
+                'INSERT INTO mod_gestion_sedes_restricciones (uuid, mod_gestion_sede_id, hora_inicio, activo, created_at, updated_at)
+                 VALUES (?, ?, ?, 1, NOW(), NOW())',
+                [Uuid::uuid4()->toString(), $sedeId, $h]
             );
             $ok = $ok && $r;
         }
@@ -178,9 +200,8 @@ class SedesController extends AbstractActionController
         if (! $this->getRequest()->isPost()) {
             return new JsonModel(['ok' => false, 'error' => 'Método no permitido']);
         }
-        $deporte = $this->params()->fromRoute('deporte', 'padel');
         $id = $this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id');
-        $ok = $this->dbWrite('UPDATE mod_gestion_sedes SET activo = 0 WHERE uuid = ?', [$id]);
+        $ok = $this->dbWrite('UPDATE mod_gestion_sedes SET activo = 0, updated_at = NOW() WHERE uuid = ?', [$id]);
 
         return new JsonModel([
             'ok' => (bool) $ok,
@@ -193,9 +214,8 @@ class SedesController extends AbstractActionController
         if (! $this->getRequest()->isPost()) {
             return new JsonModel(['ok' => false, 'error' => 'Método no permitido']);
         }
-        $deporte = $this->params()->fromRoute('deporte', 'padel');
         $id = $this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id');
-        $ok = $this->dbWrite('UPDATE mod_gestion_sedes_canchas SET activo = 0 WHERE sede_lista_uuid = ?', [$id]);
+        $ok = $this->dbWrite('UPDATE mod_gestion_sedes_canchas SET activo = 0, updated_at = NOW() WHERE uuid = ?', [$id]);
 
         return new JsonModel([
             'ok' => (bool) $ok,
@@ -207,7 +227,7 @@ class SedesController extends AbstractActionController
     {
         $id = $this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id');
         $rows = $this->dbQuery(
-            'SELECT nombre, direccion FROM mod_gestion_sedes_listas WHERE uuid = ?',
+            'SELECT uuid, nombre, direccion FROM mod_gestion_sedes_listas WHERE uuid = ?',
             [$id]
         );
         if (empty($rows)) {
@@ -224,39 +244,58 @@ class SedesController extends AbstractActionController
         }
         $deporte = $this->params()->fromRoute('deporte', 'padel');
         $post = $this->getRequest()->getPost()->toArray();
-        $uuid = $this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id');
-        $nombre = $post['nombre'] ?? '';
-        $direccion = $post['direccion'] ?? '';
-        if (! $nombre) {
+        $eventoUuid = $this->params()->fromRoute('uuid');
+        $nombre = trim((string) ($post['nombre'] ?? ''));
+        $direccion = trim((string) ($post['direccion'] ?? ''));
+        if ($nombre === '') {
             return new JsonModel(['ok' => false, 'error' => 'Nombre requerido']);
         }
-        if ($uuid) {
-            // Update
-            $ok = $this->dbWrite(
-                'UPDATE mod_gestion_sedes_listas SET nombre = ?, direccion = ?, updated_at = NOW() WHERE uuid = ?',
-                [$nombre, $direccion, $uuid]
-            );
-        } else {
-            // Insert
-            $newUuid = Uuid::uuid4()->toString();
-            $ok = $this->dbWrite(
-                'INSERT INTO mod_gestion_sedes_listas (uuid, deporte, nombre, direccion, created_at, updated_at) VALUES (?, ?, ?, ?, NOW(), NOW())',
-                [$newUuid, $deporte, $nombre, $direccion]
-            );
-            $uuid = $newUuid;
+
+        $identity = $this->auth->getIdentity() ?? [];
+        $userId = (int) ($identity['id'] ?? 0);
+        if ($eventoUuid) {
+            $ev = $this->dbQuery('SELECT user_id FROM mod_eventos WHERE uuid = ? LIMIT 1', [$eventoUuid]);
+            if (! empty($ev[0]['user_id'])) {
+                $userId = (int) $ev[0]['user_id'];
+            }
         }
+
+        $newUuid = Uuid::uuid4()->toString();
+        $ok = $this->dbWrite(
+            'INSERT INTO mod_gestion_sedes_listas (uuid, user_id, deporte, nombre, direccion, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, NOW(), NOW())',
+            [$newUuid, $userId, $deporte, $nombre, $direccion]
+        );
 
         return new JsonModel([
             'ok' => (bool) $ok,
-            'uuid' => $uuid,
+            'uuid' => $newUuid,
             'message' => $ok ? 'Sede guardada' : 'Error al guardar',
         ]);
     }
 
     public function updateSedeListaAction(): JsonModel
     {
-        // Reutiliza storeSedeListaAction con uuid
-        return $this->storeSedeListaAction();
+        if (! $this->getRequest()->isPost()) {
+            return new JsonModel(['ok' => false, 'error' => 'Método no permitido']);
+        }
+        $post = $this->getRequest()->getPost()->toArray();
+        $sedeListaUuid = $this->params()->fromRoute('id') ?: ($post['sede_lista_uuid'] ?? null);
+        $nombre = trim((string) ($post['nombre'] ?? ''));
+        $direccion = trim((string) ($post['direccion'] ?? ''));
+        if (! $sedeListaUuid || $nombre === '') {
+            return new JsonModel(['ok' => false, 'error' => 'Datos requeridos']);
+        }
+        $ok = $this->dbWrite(
+            'UPDATE mod_gestion_sedes_listas SET nombre = ?, direccion = ?, updated_at = NOW() WHERE uuid = ?',
+            [$nombre, $direccion, $sedeListaUuid]
+        );
+
+        return new JsonModel([
+            'ok' => (bool) $ok,
+            'uuid' => $sedeListaUuid,
+            'message' => $ok ? 'Sede actualizada' : 'Error al actualizar',
+        ]);
     }
 
     // =================== HELPERS ===================
@@ -284,9 +323,10 @@ class SedesController extends AbstractActionController
     private function tableExists(string $t): bool
     {
         try {
-            $row = $this->db->query('SHOW TABLES LIKE ?', [$t])->current();
+            $stmt = $this->getPdo()->prepare('SHOW TABLES LIKE ?');
+            $stmt->execute([$t]);
 
-            return (bool) $row;
+            return (bool) $stmt->fetch(\PDO::FETCH_ASSOC);
         } catch (\Throwable $e) {
             return false;
         }

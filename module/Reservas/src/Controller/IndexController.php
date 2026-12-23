@@ -116,7 +116,7 @@ class IndexController extends AbstractActionController
                       ORDER BY fecha DESC, hora_inicio DESC
                       LIMIT 5000',
                     [$startDate, $endDate]
-                )->toArray();
+                );
             } catch (\Throwable $e) {
                 $rows = [];
             }
@@ -259,37 +259,51 @@ class IndexController extends AbstractActionController
 
     // =================== HELPERS PRIVADOS ===================
 
+    private ?\PDO $pdo = null;
+
+    private function getPdo(): \PDO
+    {
+        if (! $this->pdo) {
+            $this->pdo = $this->db->getDriver()->getConnection()->getResource();
+        }
+
+        return $this->pdo;
+    }
+
     private function dbQuery(string $sql, array $params = []): array
     {
         try {
-            $rows = $this->db->getDriver()->getConnection()->execute($sql, $params);
-            if ($rows instanceof \Laminas\Db\ResultSet\ResultSet) {
-                return $rows->toArray();
+            $stmt = $this->getPdo()->prepare($sql);
+            $stmt->execute($params);
+            if ($stmt->columnCount() === 0) {
+                return [];
             }
-            if ($rows instanceof \Laminas\Db\Adapter\Driver\StatementInterface) {
-                $out = [];
-                foreach ($rows as $r) {
-                    $out[] = is_array($r) ? $r : (array) $r;
-                }
-                return $out;
-            }
+
+            return $stmt->fetchAll(\PDO::FETCH_ASSOC);
         } catch (\Throwable $e) {
+            error_log('[Reservas::dbQuery] ' . $e->getMessage() . ' SQL: ' . $sql);
+
+            return [];
         }
-        return [];
     }
 
     private function dbCurrent(string $sql, array $params = []): ?array
     {
         $rows = $this->dbQuery($sql, $params);
+
         return $rows[0] ?? null;
     }
 
     private function dbExecute(string $sql, array $params = []): bool
     {
         try {
-            $this->db->getDriver()->getConnection()->execute($sql, $params);
+            $stmt = $this->getPdo()->prepare($sql);
+            $stmt->execute($params);
+
             return true;
         } catch (\Throwable $e) {
+            error_log('[Reservas::dbExecute] ' . $e->getMessage() . ' SQL: ' . $sql);
+
             return false;
         }
     }
@@ -304,14 +318,10 @@ class IndexController extends AbstractActionController
             return $this->emptySistema();
         }
 
-        try {
-            $row = $this->dbQuery(
-                'SELECT * FROM reserva_sistemas WHERE user_id = ? LIMIT 1',
-                [$userId]
-            )->current();
-        } catch (\Throwable $e) {
-            $row = null;
-        }
+        $row = $this->dbCurrent(
+            'SELECT * FROM reserva_sistemas WHERE user_id = ? LIMIT 1',
+            [$userId]
+        );
         if (! $row) {
             return $this->emptySistema();
         }
@@ -323,14 +333,10 @@ class IndexController extends AbstractActionController
         $sistema->moderadores_permitidos = $this->decodeJson($sistema->moderadores_permitidos ?? '[]');
 
         if ($this->tableExists('reserva_canchas')) {
-            try {
-                $rows = $this->dbQuery(
-                    'SELECT * FROM reserva_canchas WHERE reserva_sistema_id = ?',
-                    [$sistema->id]
-                )->toArray();
-            } catch (\Throwable $e) {
-                $rows = [];
-            }
+            $rows = $this->dbQuery(
+                'SELECT * FROM reserva_canchas WHERE reserva_sistema_id = ?',
+                [$sistema->id]
+            );
             $sistema->canchas = array_map(fn ($r) => (object) $r, $rows);
         } else {
             $sistema->canchas = [];
@@ -384,16 +390,15 @@ class IndexController extends AbstractActionController
             return $empty;
         }
         $whereDate = $this->buildDateFilter($startDate, $endDate);
-        try {
-            $row = $this->dbQuery(
-                "SELECT
-                    SUM(CASE WHEN DATE(fecha) = CURDATE() AND es_pagado = 1 THEN total_pago ELSE 0 END) AS hoy,
-                    SUM(CASE WHEN fecha >= DATE_SUB(CURDATE(), INTERVAL 7 DAY) AND es_pagado = 1 THEN total_pago ELSE 0 END) AS semana,
-                    SUM(CASE WHEN DATE_FORMAT(fecha, '%Y-%m') = DATE_FORMAT(CURDATE(), '%Y-%m') AND es_pagado = 1 THEN total_pago ELSE 0 END) AS mes,
-                    SUM(CASE WHEN YEAR(fecha) = YEAR(CURDATE()) AND es_pagado = 1 THEN total_pago ELSE 0 END) AS anio
-                 FROM reservas WHERE 1=1 $whereDate"
-            )->current();
-        } catch (\Throwable $e) {
+        $row = $this->dbCurrent(
+            "SELECT
+                SUM(CASE WHEN DATE(fecha) = CURDATE() AND es_pagado = 1 THEN total_pago ELSE 0 END) AS hoy,
+                SUM(CASE WHEN fecha >= DATE_SUB(CURDATE(), INTERVAL 7 DAY) AND es_pagado = 1 THEN total_pago ELSE 0 END) AS semana,
+                SUM(CASE WHEN DATE_FORMAT(fecha, '%Y-%m') = DATE_FORMAT(CURDATE(), '%Y-%m') AND es_pagado = 1 THEN total_pago ELSE 0 END) AS mes,
+                SUM(CASE WHEN YEAR(fecha) = YEAR(CURDATE()) AND es_pagado = 1 THEN total_pago ELSE 0 END) AS anio
+             FROM reservas WHERE 1=1 $whereDate"
+        );
+        if (! $row) {
             return $empty;
         }
 
@@ -420,7 +425,7 @@ class IndexController extends AbstractActionController
 
         $whereDate = $this->buildDateFilter($startDate, $endDate);
         $whereCancha = $canchaId ? ' AND reserva_cancha_id = '.(int) $canchaId : '';
-        $whereMetodo = $metodoPago ? ' AND metodo_pago = '.$this->db->getDriver()->getConnection()->quote($metodoPago) : '';
+        $whereMetodo = $metodoPago ? ' AND metodo_pago = '.$this->getPdo()->quote($metodoPago) : '';
 
         try {
             // Ingresos por día
@@ -431,7 +436,7 @@ class IndexController extends AbstractActionController
                    GROUP BY DATE(fecha)
                    ORDER BY fecha ASC
                    LIMIT 90"
-            )->toArray();
+            );
             $ingresosPorDia = array_map(fn ($r) => [
                 'fecha' => (string) $r['fecha'],
                 'total' => (float) $r['total'],
@@ -443,7 +448,7 @@ class IndexController extends AbstractActionController
                    FROM reservas
                    WHERE es_pagado = 1 $whereDate $whereCancha
                    GROUP BY metodo_pago"
-            )->toArray();
+            );
             $ingresosPorMetodo = [];
             foreach ($rowsMet as $r) {
                 $ingresosPorMetodo[(string) ($r['metodo_pago'] ?? 'N/D')] = (float) $r['total'];
@@ -460,7 +465,7 @@ class IndexController extends AbstractActionController
                        GROUP BY rc.id, rc.nombre
                        ORDER BY total DESC
                        LIMIT 10"
-                )->toArray();
+                );
                 $ingresosPorCancha = array_map(fn ($r) => [
                     'cancha' => (string) $r['nombre'],
                     'total' => (float) $r['total'],
@@ -486,19 +491,15 @@ class IndexController extends AbstractActionController
         }
         $whereDate = $this->buildDateFilter($startDate, $endDate);
         $whereCancha = $canchaId ? ' AND reserva_cancha_id = '.(int) $canchaId : '';
-        $whereMetodo = $metodoPago ? ' AND metodo_pago = '.$this->db->getDriver()->getConnection()->quote($metodoPago) : '';
-        try {
-            $rows = $this->dbQuery(
-                "SELECT id, fecha, hora_inicio, hora_fin, reserva_cancha_id AS cancha_id,
-                        cliente_nombre, total_pago, metodo_pago, es_pagado, split_pago
-                   FROM reservas
-                   WHERE 1=1 $whereDate $whereCancha $whereMetodo
-                   ORDER BY fecha DESC, hora_inicio DESC
-                   LIMIT 100"
-            )->toArray();
-        } catch (\Throwable $e) {
-            return [];
-        }
+        $whereMetodo = $metodoPago ? ' AND metodo_pago = '.$this->getPdo()->quote($metodoPago) : '';
+        $rows = $this->dbQuery(
+            "SELECT id, fecha, hora_inicio, hora_fin, reserva_cancha_id AS cancha_id,
+                    cliente_nombre, total_pago, metodo_pago, es_pagado, split_pago
+               FROM reservas
+               WHERE 1=1 $whereDate $whereCancha $whereMetodo
+               ORDER BY fecha DESC, hora_inicio DESC
+               LIMIT 100"
+        );
         $out = [];
         foreach ($rows as $r) {
             $out[] = [
@@ -521,10 +522,10 @@ class IndexController extends AbstractActionController
     {
         $where = '';
         if ($startDate) {
-            $where .= ' AND fecha >= '.$this->db->getDriver()->getConnection()->quote($startDate);
+            $where .= ' AND fecha >= '.$this->getPdo()->quote($startDate);
         }
         if ($endDate) {
-            $where .= ' AND fecha <= '.$this->db->getDriver()->getConnection()->quote($endDate);
+            $where .= ' AND fecha <= '.$this->getPdo()->quote($endDate);
         }
 
         return $where;
@@ -532,16 +533,10 @@ class IndexController extends AbstractActionController
 
     private function tableExists(string $table): bool
     {
-        try {
-            $row = $this->dbQuery('SHOW TABLES LIKE ?', [$table])->current();
-
-            return (bool) $row;
-        } catch (\Throwable $e) {
-            return false;
-        }
+        return (bool) $this->dbCurrent('SHOW TABLES LIKE ?', [$table]);
     }
 
-    private function saveSistema(\stdClass $sistema, array $post): ViewModel
+    private function saveSistema(\stdClass $sistema, array $post): ViewModel|\Laminas\Http\Response
     {
         $userId = $this->auth->getUserId();
         if (! $userId) {
@@ -550,14 +545,14 @@ class IndexController extends AbstractActionController
 
         $data = [
             'user_id' => $userId,
-            'slug' => $post['slug'] ?? '',
-            'nombre_negocio' => $post['nombre_negocio'] ?? '',
+            'slug' => trim((string) ($post['slug'] ?? '')) ?: ('recinto-' . $userId),
+            'nombre_negocio' => trim((string) ($post['nombre_negocio'] ?? '')) ?: 'Mi Recinto',
             'is_active' => isset($post['is_active']) ? 1 : 0,
             'moneda' => $post['moneda'] ?? 'CLP',
             'intervalo_min' => (int) ($post['intervalo_min'] ?? 60),
             'hora_inicio' => $post['hora_inicio'] ?? '08:00',
             'hora_fin' => $post['hora_fin'] ?? '22:00',
-            'precio_base' => $post['precio_base'] ?? '',
+            'precio_base' => (int) ($post['precio_base'] ?? 0),
             'max_div_pago' => (int) ($post['max_div_pago'] ?? 1),
             'updated_at' => date('Y-m-d H:i:s'),
         ];
@@ -610,55 +605,56 @@ class IndexController extends AbstractActionController
                         $amenities, $extras, $cupones, $galeria, $modPer, $data['created_at'], $data['updated_at'],
                     ]
                 );
-                $sistemaId = (int) $this->db->getDriver()->getLastGeneratedValue();
+                $sistemaId = (int) $this->getPdo()->lastInsertId();
             }
         } catch (\Throwable $e) {
             return new ViewModel(['error' => 'Error al guardar: '.$e->getMessage()]);
         }
 
-        // Guardar canchas
+        // Guardar canchas (esquema real: nombre, imagen, precio_especifico, amenities_ids, extras_ids)
         if ($this->tableExists('reserva_canchas')) {
             $canchas = $this->parseCanchas($post['canchas'] ?? []);
             $currentIds = [];
             foreach ($this->dbQuery(
                 'SELECT id FROM reserva_canchas WHERE reserva_sistema_id = ?',
                 [$sistemaId]
-            )->toArray() as $row) {
+            ) as $row) {
                 $currentIds[] = (int) $row['id'];
             }
             $postedIds = [];
             foreach ($canchas as $c) {
                 $nombre = trim((string) ($c['nombre'] ?? ''));
-                $tipo = (string) ($c['tipo'] ?? 'Standard');
-                $cant = max(1, (int) ($c['cantidad'] ?? 1));
-                $precio = (float) ($c['precio'] ?? 0);
-                $desc = (string) ($c['descripcion'] ?? '');
-                $horario = (string) ($c['horario'] ?? '08:00 - 22:00');
                 if ($nombre === '') {
                     continue;
                 }
+                $imagen = isset($c['imagen']) && $c['imagen'] !== '' ? (string) $c['imagen'] : null;
+                $precioEsp = isset($c['precio_especifico']) && $c['precio_especifico'] !== ''
+                    ? (int) $c['precio_especifico']
+                    : (isset($c['precio']) && $c['precio'] !== '' ? (int) $c['precio'] : null);
+                $amenitiesIds = json_encode(array_values((array) ($c['amenities_ids'] ?? [])));
+                $extrasIds = json_encode(array_values((array) ($c['extras_ids'] ?? [])));
+
                 if (! empty($c['id']) && in_array((int) $c['id'], $currentIds, true)) {
-                    $this->dbQuery(
+                    $this->dbExecute(
                         'UPDATE reserva_canchas SET
-                            nombre=?, tipo=?, cantidad=?, precio=?, descripcion=?, horario=?
-                          WHERE id=? AND reserva_sistema_id=?',
-                        [$nombre, $tipo, $cant, $precio, $desc, $horario, (int) $c['id'], $sistemaId]
+                            nombre = ?, imagen = ?, precio_especifico = ?, amenities_ids = ?, extras_ids = ?, updated_at = NOW()
+                          WHERE id = ? AND reserva_sistema_id = ?',
+                        [$nombre, $imagen, $precioEsp, $amenitiesIds, $extrasIds, (int) $c['id'], $sistemaId]
                     );
                     $postedIds[] = (int) $c['id'];
                 } else {
-                    $this->dbQuery(
+                    $this->dbExecute(
                         'INSERT INTO reserva_canchas
-                           (reserva_sistema_id, nombre, tipo, cantidad, precio, descripcion, horario)
-                         VALUES (?, ?, ?, ?, ?, ?, ?)',
-                        [$sistemaId, $nombre, $tipo, $cant, $precio, $desc, $horario]
+                           (reserva_sistema_id, nombre, imagen, precio_especifico, amenities_ids, extras_ids, created_at, updated_at)
+                         VALUES (?, ?, ?, ?, ?, ?, NOW(), NOW())',
+                        [$sistemaId, $nombre, $imagen, $precioEsp, $amenitiesIds, $extrasIds]
                     );
-                    $postedIds[] = (int) $this->db->getDriver()->getLastGeneratedValue();
+                    $postedIds[] = (int) $this->getPdo()->lastInsertId();
                 }
             }
-            // Borrar canchas que ya no están
             foreach ($currentIds as $cid) {
                 if (! in_array($cid, $postedIds, true)) {
-                    $this->dbQuery('DELETE FROM reserva_canchas WHERE id = ?', [$cid]);
+                    $this->dbExecute('DELETE FROM reserva_canchas WHERE id = ?', [$cid]);
                 }
             }
         }
@@ -741,20 +737,16 @@ class IndexController extends AbstractActionController
         if (! $userId || ! $this->tableExists('reserva_sistemas')) {
             return;
         }
-        try {
-            $row = $this->dbQuery(
-                'SELECT id, galeria_config FROM reserva_sistemas WHERE user_id = ? LIMIT 1',
-                [$userId]
-            )->current();
-        } catch (\Throwable $e) {
-            return;
-        }
+        $row = $this->dbCurrent(
+            'SELECT id, galeria_config FROM reserva_sistemas WHERE user_id = ? LIMIT 1',
+            [$userId]
+        );
         if (! $row) {
             return;
         }
         $galeria = $this->decodeJson($row['galeria_config'] ?? '[]');
         $galeria[] = $imagen;
-        $this->dbQuery(
+        $this->dbExecute(
             'UPDATE reserva_sistemas SET galeria_config = ?, updated_at = NOW() WHERE id = ?',
             [json_encode($galeria, JSON_UNESCAPED_UNICODE), $row['id']]
         );
@@ -766,14 +758,10 @@ class IndexController extends AbstractActionController
         if (! $userId || ! $this->tableExists('reserva_sistemas')) {
             return;
         }
-        try {
-            $row = $this->dbQuery(
-                'SELECT id, galeria_config FROM reserva_sistemas WHERE user_id = ? LIMIT 1',
-                [$userId]
-            )->current();
-        } catch (\Throwable $e) {
-            return;
-        }
+        $row = $this->dbCurrent(
+            'SELECT id, galeria_config FROM reserva_sistemas WHERE user_id = ? LIMIT 1',
+            [$userId]
+        );
         if (! $row) {
             return;
         }
@@ -781,7 +769,7 @@ class IndexController extends AbstractActionController
             $this->decodeJson($row['galeria_config'] ?? '[]'),
             fn ($i) => ($i['filename'] ?? '') !== $filename
         ));
-        $this->dbQuery(
+        $this->dbExecute(
             'UPDATE reserva_sistemas SET galeria_config = ?, updated_at = NOW() WHERE id = ?',
             [json_encode($galeria, JSON_UNESCAPED_UNICODE), $row['id']]
         );
@@ -792,32 +780,37 @@ class IndexController extends AbstractActionController
         if (! $this->tableExists('reserva_sistemas')) {
             return;
         }
-        try {
-            $row = $this->dbQuery(
-                'SELECT id FROM reserva_sistemas WHERE user_id = ? LIMIT 1',
-                [$userId]
-            )->current();
-        } catch (\Throwable $e) {
-            return;
-        }
+        $row = $this->dbCurrent(
+            'SELECT id FROM reserva_sistemas WHERE user_id = ? LIMIT 1',
+            [$userId]
+        );
         $allowed = ['slug', 'nombre_negocio', 'moneda', 'amenities_config', 'extras_config',
             'cupones_config', 'galeria_config', 'moderadores_permitidos'];
         if (! in_array($field, $allowed, true)) {
             return;
         }
         if ($row) {
-            $this->dbQuery(
+            $this->dbExecute(
                 "UPDATE reserva_sistemas SET $field = ?, updated_at = NOW() WHERE id = ?",
                 [$value, $row['id']]
             );
         } else {
             $uuid = Uuid::uuid4()->toString();
-            $this->dbQuery(
-                "INSERT INTO reserva_sistemas
-                   (uuid, user_id, $field, created_at, updated_at)
-                 VALUES (?, ?, ?, NOW(), NOW())",
-                [$uuid, $userId, $value]
-            );
+            $slug = $field === 'slug' ? $value : ('recinto-' . $userId);
+            $nombre = $field === 'nombre_negocio' ? $value : 'Mi Recinto';
+            if ($field === 'slug' || $field === 'nombre_negocio') {
+                $this->dbExecute(
+                    'INSERT INTO reserva_sistemas (uuid, user_id, slug, nombre_negocio, created_at, updated_at)
+                     VALUES (?, ?, ?, ?, NOW(), NOW())',
+                    [$uuid, $userId, $slug, $nombre]
+                );
+            } else {
+                $this->dbExecute(
+                    "INSERT INTO reserva_sistemas (uuid, user_id, slug, nombre_negocio, $field, created_at, updated_at)
+                     VALUES (?, ?, ?, ?, ?, NOW(), NOW())",
+                    [$uuid, $userId, $slug, $nombre, $value]
+                );
+            }
         }
     }
 }

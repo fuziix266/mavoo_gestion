@@ -55,8 +55,9 @@ class WhatsappAuthService
     {
         // Limpiamos opcionalmente aquí
         $lidRecord = $this->lidTable->getByLid($remoteJid);
-        
-        if ($lidRecord && $lidRecord->verification_code == $code && !$lidRecord->is_verified) {
+        $notExpired = empty($lidRecord->expires_at) || strtotime((string) $lidRecord->expires_at) >= time();
+
+        if ($lidRecord && (string) $lidRecord->verification_code === $code && !$lidRecord->is_verified && $notExpired) {
             $lidRecord->is_verified = true;
             $this->lidTable->saveLid($lidRecord);
             

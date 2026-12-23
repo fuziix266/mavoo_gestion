@@ -29,39 +29,54 @@ class CategoriasController extends AbstractActionController
         $uuid = $this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id');
         $identity = $this->auth->getIdentity();
         $categorias = [];
+        $categoriasOrdenadas = [];
+        $usadas = [];
         $evento = null;
 
         if ($uuid) {
             $eventoResult = $this->dbQuery(
-                'SELECT e.* FROM mod_eventos e
-                 INNER JOIN evento_user eu ON eu.mod_evento_id = e.id
-                 WHERE e.uuid = ? AND eu.user_id = ?
-                 LIMIT 1',
-                [$uuid, $identity['id'] ?? 0]
+                'SELECT e.* FROM mod_eventos e WHERE e.uuid = ? LIMIT 1',
+                [$uuid]
             );
             $evento = $eventoResult[0] ?? null;
 
             if ($evento) {
-                $categoriasResult = $this->dbQuery(
-                    'SELECT c.*, cl.titulo, cl.icono
+                $categorias = $this->dbQuery(
+                    'SELECT c.*, cl.titulo, cl.subtitulo, cl.icono, cl.orden AS lista_orden
                      FROM mod_gestion_categorias c
                      LEFT JOIN mod_gestion_categorias_listas cl ON cl.uuid = c.categoria
-                     WHERE c.mod_evento_id = ?
-                     ORDER BY c.orden ASC, c.created_at ASC',
-                    [$evento['id']]
+                     WHERE c.mod_evento_id = ? AND c.activo = 1
+                     ORDER BY COALESCE(cl.orden, 999) ASC, c.created_at ASC',
+                    [(int) $evento['id']]
                 );
-                $categorias = $categoriasResult;
+                $usadas = array_column($categorias, 'categoria');
+
+                $categoriasOrdenadas = $this->dbQuery(
+                    'SELECT * FROM mod_gestion_categorias_listas
+                      WHERE deporte = ?
+                      ORDER BY orden ASC, titulo ASC',
+                    [$deporte]
+                );
             }
         }
+
+        $menuEV = (object) [
+            'uuid' => $evento['uuid'] ?? ($uuid ?? ''),
+            'sedes' => (bool) $evento, 'categorias' => (bool) $evento, 'nominas' => (bool) $evento,
+            'fixture' => (bool) $evento, 'ranking' => (bool) $evento, 'notificaciones' => (bool) $evento, 'logs' => (bool) $evento,
+        ];
 
         return new ViewModel([
             'deporte' => $deporte,
             'uuid' => $uuid,
             'evento' => $evento,
-            'eventos' => $this->getEventos($deporte, $identity['id'] ?? 0),
+            'eventos' => $this->getEventos($deporte, (int) ($identity['id'] ?? 0)),
             'ultimoAjuste' => null,
             'paises' => [],
+            'menuEV' => $menuEV,
             'categorias' => $categorias,
+            'categoriasOrdenadas' => $categoriasOrdenadas,
+            'usadas' => $usadas,
         ]);
     }
 
@@ -86,9 +101,9 @@ class CategoriasController extends AbstractActionController
         }
         $newUuid = Uuid::uuid4()->toString();
         $ok = $this->dbWrite(
-            'INSERT INTO mod_gestion_categorias (uuid, mod_evento_id, categoria, color, limite, a_considerar, estructura, estructura_info, inscritos, partidos, variables, activo, orden, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, "grupos", "[]", 0, "[]", "[]", 1, 0, NOW(), NOW())',
-            [$newUuid, $eventoId, $categoriaUuid, $color, $limite, $aConsiderar]
+            'INSERT INTO mod_gestion_categorias (uuid, mod_evento_id, categoria, color, limite, a_considerar, estructura, estructura_info, inscritos, partidos, variables, activo, referencia_utc, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, NULL, ?, 0, ?, ?, 1, UTC_TIMESTAMP(), NOW(), NOW())',
+            [$newUuid, (int) $eventoId, $categoriaUuid, $color, $limite, $aConsiderar, '[]', '[]', '[]']
         );
 
         return new JsonModel([
@@ -104,16 +119,23 @@ class CategoriasController extends AbstractActionController
             return new JsonModel(['ok' => false, 'error' => 'Método no permitido']);
         }
         $post = $this->getRequest()->getPost()->toArray();
-        $categoriaUuid = $this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id');
+        $ident = $this->params()->fromRoute('uuid') ?: ($this->params()->fromRoute('id') ?: ($post['categoria_id'] ?? null));
         $limite = (int) ($post['limite'] ?? 16);
         $aConsiderar = (int) ($post['a_considerar'] ?? 4);
-        if (! $categoriaUuid) {
-            return new JsonModel(['ok' => false, 'error' => 'UUID requerido']);
+        if (! $ident) {
+            return new JsonModel(['ok' => false, 'error' => 'UUID o ID requerido']);
         }
-        $ok = $this->dbWrite(
-            'UPDATE mod_gestion_categorias SET limite = ?, a_considerar = ?, updated_at = NOW() WHERE uuid = ?',
-            [$limite, $aConsiderar, $categoriaUuid]
-        );
+        if (ctype_digit((string) $ident)) {
+            $ok = $this->dbWrite(
+                'UPDATE mod_gestion_categorias SET limite = ?, a_considerar = ?, updated_at = NOW() WHERE id = ?',
+                [$limite, $aConsiderar, (int) $ident]
+            );
+        } else {
+            $ok = $this->dbWrite(
+                'UPDATE mod_gestion_categorias SET limite = ?, a_considerar = ?, updated_at = NOW() WHERE uuid = ?',
+                [$limite, $aConsiderar, $ident]
+            );
+        }
 
         return new JsonModel([
             'ok' => (bool) $ok,
@@ -621,15 +643,16 @@ class CategoriasController extends AbstractActionController
             return new JsonModel(['ok' => false, 'error' => 'Método no permitido']);
         }
         $body = json_decode($this->getRequest()->getContent(), true) ?: [];
-        $categoriaListaId = $body['categoria_lista_id'] ?? null;
+        $categoriaListaId = (int) ($body['categoria_lista_id'] ?? 0);
         $eventoUuid = $this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id');
         if (! $categoriaListaId || ! $eventoUuid) {
             return new JsonModel(['ok' => false, 'error' => 'Datos incompletos']);
         }
-        $deporte = $this->params()->fromRoute('deporte', 'padel');
+        $ev = $this->dbQuery('SELECT user_id FROM mod_eventos WHERE uuid = ? LIMIT 1', [$eventoUuid]);
+        $userId = (int) ($ev[0]['user_id'] ?? ($this->auth->getIdentity()['id'] ?? 0));
         $ok = $this->dbWrite(
-            'INSERT INTO mod_gestion_categorias_lista_acceso (categoria_lista_id, mod_evento_id, deporte, created_at) VALUES (?, ?, ?, NOW())',
-            [$categoriaListaId, $eventoUuid, $deporte]
+            'INSERT IGNORE INTO mod_gestion_categorias_lista_acceso (user_id, categoria_lista_id) VALUES (?, ?)',
+            [$userId, $categoriaListaId]
         );
 
         return new JsonModel(['ok' => (bool) $ok]);
@@ -640,11 +663,17 @@ class CategoriasController extends AbstractActionController
         if ($this->getRequest()->getMethod() !== 'DELETE') {
             return new JsonModel(['ok' => false, 'error' => 'Método no permitido']);
         }
-        $id = $this->params()->fromRoute('id');
-        if (! $id) {
+        $categoriaListaId = (int) ($this->params()->fromRoute('id') ?? 0);
+        $eventoUuid = $this->params()->fromRoute('uuid');
+        if (! $categoriaListaId) {
             return new JsonModel(['ok' => false, 'error' => 'ID requerido']);
         }
-        $ok = $this->dbWrite('DELETE FROM mod_gestion_categorias_lista_acceso WHERE id = ?', [$id]);
+        $ev = $eventoUuid ? $this->dbQuery('SELECT user_id FROM mod_eventos WHERE uuid = ? LIMIT 1', [$eventoUuid]) : [];
+        $userId = (int) ($ev[0]['user_id'] ?? ($this->auth->getIdentity()['id'] ?? 0));
+        $ok = $this->dbWrite(
+            'DELETE FROM mod_gestion_categorias_lista_acceso WHERE user_id = ? AND categoria_lista_id = ?',
+            [$userId, $categoriaListaId]
+        );
 
         return new JsonModel(['ok' => (bool) $ok]);
     }
@@ -655,35 +684,39 @@ class CategoriasController extends AbstractActionController
             return new JsonModel(['ok' => false, 'error' => 'Método no permitido']);
         }
         $body = json_decode($this->getRequest()->getContent(), true) ?: [];
-        $categoriaUuid = $this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id');
+        $ident = $this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id');
         $color = $body['color'] ?? '#3D5A80';
-        if (! $categoriaUuid) {
+        if (! $ident) {
             return new JsonModel(['ok' => false, 'error' => 'UUID requerido']);
         }
-        $ok = $this->dbWrite(
-            'UPDATE mod_gestion_categorias SET color = ?, updated_at = NOW() WHERE uuid = ?',
-            [$color, $categoriaUuid]
-        );
+        if (ctype_digit((string) $ident)) {
+            $ok = $this->dbWrite('UPDATE mod_gestion_categorias SET color = ?, updated_at = NOW() WHERE id = ?', [$color, (int) $ident]);
+        } else {
+            $ok = $this->dbWrite('UPDATE mod_gestion_categorias SET color = ?, updated_at = NOW() WHERE uuid = ?', [$color, $ident]);
+        }
 
         return new JsonModel(['ok' => (bool) $ok]);
     }
 
     public function reglasAction(): JsonModel
     {
-        $id = $this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id');
-        if (! $id) {
+        $ident = $this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id');
+        if (! $ident) {
             return new JsonModel([]);
         }
-        $rows = $this->dbQuery(
-            'SELECT variables FROM mod_gestion_categorias WHERE uuid = ?',
-            [$id]
-        );
+        $rows = ctype_digit((string) $ident)
+            ? $this->dbQuery('SELECT estructura, estructura_info, partidos, variables FROM mod_gestion_categorias WHERE id = ?', [(int) $ident])
+            : $this->dbQuery('SELECT estructura, estructura_info, partidos, variables FROM mod_gestion_categorias WHERE uuid = ?', [$ident]);
         if (empty($rows)) {
             return new JsonModel([]);
         }
-        $vars = $rows[0]['variables'] ?? '[]';
 
-        return new JsonModel(['variables' => $vars]);
+        return new JsonModel([
+            'estructura' => $rows[0]['estructura'] ?? null,
+            'estructura_info' => json_decode((string) ($rows[0]['estructura_info'] ?? '[]'), true) ?: [],
+            'partidos' => json_decode((string) ($rows[0]['partidos'] ?? '[]'), true) ?: [],
+            'variables' => $rows[0]['variables'] ?? '[]',
+        ]);
     }
 
     private function getEventos(string $deporte, int $userId): array
@@ -704,9 +737,10 @@ class CategoriasController extends AbstractActionController
     private function tableExists(string $t): bool
     {
         try {
-            $row = $this->db->query('SHOW TABLES LIKE ?', [$t])->current();
+            $stmt = $this->getPdo()->prepare('SHOW TABLES LIKE ?');
+            $stmt->execute([$t]);
 
-            return (bool) $row;
+            return (bool) $stmt->fetch(\PDO::FETCH_ASSOC);
         } catch (\Throwable $e) {
             return false;
         }

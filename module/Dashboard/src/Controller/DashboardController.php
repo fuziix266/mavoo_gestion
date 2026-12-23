@@ -30,8 +30,9 @@ class DashboardController extends AbstractActionController
     public function indexAction(): ViewModel
     {
         $identity    = $this->authService->getIdentity();
-        $roles       = $this->authService->getUserRoles($identity['id']);
-        $permissions = $this->authService->getUserPermissions($identity['id']);
+        $userId      = (int) ($identity['id'] ?? 0);
+        $roles       = $this->authService->getUserRoles($userId);
+        $permissions = $this->authService->getUserPermissions($userId);
 
         $data = [
             'identity'    => $identity,
@@ -103,11 +104,30 @@ class DashboardController extends AbstractActionController
     private function getSportData(string $sport): array
     {
         $eventos = $this->db->query(
-            "SELECT e.*, a.fecha_inicio, a.inscripciones_inicio, a.inscripciones_cierre
+            "SELECT e.*,
+                    a.fecha_inicio,
+                    a.inscripciones_inicio,
+                    a.inscripciones_cierre,
+                    COALESCE(cat_stats.total_categorias, 0) AS total_categorias,
+                    COALESCE(cat_stats.total_inscritos, 0)  AS total_inscritos
              FROM mod_eventos e
-             LEFT JOIN mod_gestion_ajustes a ON a.evento_id = e.id
+             LEFT JOIN (
+                 SELECT a1.evento_id, a1.fecha_inicio, a1.inscripciones_inicio, a1.inscripciones_cierre, a1.created_at
+                 FROM mod_gestion_ajustes a1
+                 INNER JOIN (
+                     SELECT evento_id, MAX(id) AS max_id
+                     FROM mod_gestion_ajustes
+                     GROUP BY evento_id
+                 ) a2 ON a2.max_id = a1.id
+             ) a ON a.evento_id = e.id
+             LEFT JOIN (
+                 SELECT mod_evento_id, COUNT(*) AS total_categorias, SUM(inscritos) AS total_inscritos
+                 FROM mod_gestion_categorias
+                 WHERE activo = 1
+                 GROUP BY mod_evento_id
+             ) cat_stats ON cat_stats.mod_evento_id = e.id
              WHERE e.deporte = ?
-             ORDER BY a.created_at DESC",
+             ORDER BY COALESCE(a.created_at, e.created_at) DESC",
             [$sport]
         );
 

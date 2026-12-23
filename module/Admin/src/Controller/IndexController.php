@@ -31,7 +31,7 @@ class IndexController extends AbstractActionController
 
     public function indexAction()
     {
-        return new ViewModel;
+        return $this->redirect()->toRoute('admin.ceo.estadisticas');
     }
 
     public function moderadoresAction()
@@ -344,6 +344,7 @@ SQL;
         $page = max(1, (int) $this->params()->fromQuery('page', 1));
         $perPage = 20;
 
+        $offset = ($page - 1) * $perPage;
         $rows = $this->fetchAll(
             "SELECT id, name, email
                FROM users
@@ -357,8 +358,8 @@ SQL;
                 )
                 AND (LOWER(name) LIKE ? OR LOWER(email) LIKE ?)
               ORDER BY name
-              LIMIT ? OFFSET ?",
-            ['%'.strtolower($term).'%', '%'.strtolower($term).'%', $perPage, ($page - 1) * $perPage]
+              LIMIT {$perPage} OFFSET {$offset}",
+            ['%'.strtolower($term).'%', '%'.strtolower($term).'%']
         );
 
         $results = array_map(
@@ -404,6 +405,42 @@ SQL;
 
     public function updateUsuarioAction()
     {
+        $userId = (int) $this->params()->fromRoute('user');
+        if ($userId && $this->getRequest()->isPost()) {
+            $body = $this->getRequest()->getPost()->toArray();
+            $name = isset($body['name']) && trim((string) $body['name']) !== '' ? trim((string) $body['name']) : null;
+            $email = isset($body['email']) && trim((string) $body['email']) !== '' ? trim((string) $body['email']) : null;
+            $paisUuid = isset($body['pais_uuid']) && trim((string) $body['pais_uuid']) !== '' ? trim((string) $body['pais_uuid']) : null;
+
+            $this->dbWrite(
+                'UPDATE users SET
+                    name = COALESCE(?, name),
+                    email = COALESCE(?, email),
+                    pais_uuid = COALESCE(?, pais_uuid),
+                    updated_at = NOW()
+                  WHERE id = ?',
+                [$name, $email, $paisUuid, $userId]
+            );
+
+            $documento = trim((string) ($body['documento'] ?? ''));
+            $nacimiento = isset($body['nacimiento']) && trim((string) $body['nacimiento']) !== '' ? trim((string) $body['nacimiento']) : null;
+            $genero = isset($body['genero']) && in_array($body['genero'], ['hombre', 'mujer'], true) ? $body['genero'] : null;
+
+            $detalleExists = $this->fetchOne('SELECT id FROM users_detalle WHERE user_id = ?', [$userId]);
+            if (! empty($detalleExists)) {
+                $this->dbWrite(
+                    'UPDATE users_detalle SET documento = ?, nacimiento = ?, genero = ?, updated_at = NOW() WHERE user_id = ?',
+                    [$documento, $nacimiento, $genero, $userId]
+                );
+            } else {
+                $this->dbWrite(
+                    "INSERT INTO users_detalle (uuid, user_id, documento, nacimiento, genero, idioma, created_at, updated_at)
+                     VALUES (?, ?, ?, ?, ?, 'es-CL', NOW(), NOW())",
+                    [Uuid::uuid4()->toString(), $userId, $documento, $nacimiento, $genero]
+                );
+            }
+        }
+
         $_SESSION['mavoo_flash'][] = ['type' => 'success', 'message' => 'Usuario actualizado con éxito'];
 
         return $this->redirect()->toRoute('admin.ceo.usuarios');
@@ -436,13 +473,14 @@ SQL;
         $page = max(1, (int) $this->params()->fromQuery('page', 1));
         $perPage = 20;
 
-        $rows = $this->fetchAll('SELECT uuid, nombre
+        $offset = ($page - 1) * $perPage;
+        $rows = $this->fetchAll("SELECT uuid, nombre
                FROM deporte_accesos
               WHERE deporte_uuid = ?
                 AND LOWER(nombre) LIKE ?
               ORDER BY nombre
-              LIMIT ? OFFSET ?',
-            [$uuid, '%'.$term.'%', $perPage, ($page - 1) * $perPage]);
+              LIMIT {$perPage} OFFSET {$offset}",
+            [$uuid, '%'.$term.'%']);
 
         $results = array_map(fn ($a) => ['id' => $a['uuid'], 'text' => $a['nombre']], $rows);
 
@@ -784,10 +822,13 @@ SQL;
     private function dbWrite(string $sql, array $params = []): int|false
     {
         try {
-            $stmt = $this->db->getDriver()->getConnection()->getResource()->prepare($sql);
+            $pdo = $this->db->getDriver()->getConnection()->getResource();
+            $stmt = $pdo->prepare($sql);
             $stmt->execute($params);
 
-            return $this->dbLastInsertId() ?: 1;
+            $lastId = (int) $pdo->lastInsertId();
+
+            return $lastId > 0 ? $lastId : 1;
         } catch (\Throwable $e) {
             error_log('dbWrite ERROR: '.$e->getMessage().' SQL: '.$sql);
 
@@ -923,22 +964,24 @@ SQL;
         );
 
         // Detalle: upsert
+        $nacimiento = isset($body['nacimiento']) && trim((string) $body['nacimiento']) !== '' ? trim((string) $body['nacimiento']) : null;
+        $genero = isset($body['genero']) && in_array($body['genero'], ['hombre', 'mujer'], true) ? $body['genero'] : null;
         $detalleExists = $this->fetchOne('SELECT id FROM users_detalle WHERE user_id = ?', [$userId]);
-        if ($detalleExists) {
+        if (! empty($detalleExists)) {
             $this->dbWrite(
                 'UPDATE users_detalle SET documento = ?, nacimiento = ?, genero = ?, updated_at = NOW() WHERE user_id = ?',
-                [$body['documento'] ?? '', $body['nacimiento'] ?? null, $body['genero'] ?? null, $userId]
+                [$body['documento'] ?? '', $nacimiento, $genero, $userId]
             );
         } else {
             $this->dbWrite(
-                'INSERT INTO users_detalle (uuid, user_id, documento, nacimiento, genero, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, NOW(), NOW())',
+                "INSERT INTO users_detalle (uuid, user_id, documento, nacimiento, genero, idioma, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, 'es-CL', NOW(), NOW())",
                 [
                     Uuid::uuid4()->toString(),
                     $userId,
                     $body['documento'] ?? '',
-                    $body['nacimiento'] ?? null,
-                    $body['genero'] ?? null,
+                    $nacimiento,
+                    $genero,
                 ]
             );
         }
@@ -1081,22 +1124,19 @@ SQL;
     private function dbQuery(string $sql, array $params = []): array
     {
         try {
-            $rows = $this->db->getDriver()->getConnection()->execute($sql, $params);
-            if ($rows instanceof ResultSet) {
-                return $rows->toArray();
+            $pdo = $this->db->getDriver()->getConnection()->getResource();
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($params);
+            if ($stmt->columnCount() === 0) {
+                return [];
             }
-            if ($rows instanceof StatementInterface) {
-                $out = [];
-                foreach ($rows as $r) {
-                    $out[] = is_array($r) ? $r : (array) $r;
-                }
 
-                return $out;
-            }
+            return $stmt->fetchAll(\PDO::FETCH_ASSOC);
         } catch (\Throwable $e) {
-        }
+            error_log('Admin::dbQuery ERROR: '.$e->getMessage().' SQL: '.$sql);
 
-        return [];
+            return [];
+        }
     }
 
     private function dbCurrent(string $sql, array $params = []): ?array
@@ -1109,10 +1149,14 @@ SQL;
     private function dbExecute(string $sql, array $params = []): bool
     {
         try {
-            $this->db->getDriver()->getConnection()->execute($sql, $params);
+            $pdo = $this->db->getDriver()->getConnection()->getResource();
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($params);
 
             return true;
         } catch (\Throwable $e) {
+            error_log('Admin::dbExecute ERROR: '.$e->getMessage().' SQL: '.$sql);
+
             return false;
         }
     }

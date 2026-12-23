@@ -87,20 +87,15 @@ class MavootMessageTable
      */
     public function claimMessage($messageId, string $workerId): bool
     {
-        $message = $this->getMessage($messageId);
-        if (! $message || $message->status !== 'pending') {
-            return false;
-        }
-
-        $this->tableGateway->update(
+        $affected = $this->tableGateway->update(
             [
                 'status' => 'processing',
                 'metadata' => json_encode(['worker_id' => $workerId, 'claimed_at' => date('c')]),
             ],
-            ['id' => $messageId]
+            ['id' => $messageId, 'status' => 'pending']
         );
 
-        return true;
+        return $affected > 0;
     }
 
     /**
