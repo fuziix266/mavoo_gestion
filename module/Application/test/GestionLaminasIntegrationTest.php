@@ -376,6 +376,42 @@ class GestionLaminasIntegrationTest extends TestCase
         $json = $ctrl->buscarUsuarioAction();
         $this->assertInstanceOf(JsonModel::class, $json);
         $this->assertNotEmpty($json->getVariable('results'));
+
+        // Verificar que __() acepta valores int en $replace sin TypeError (bug reportado en nomina_tabla.phtml)
+        $translated = __('deporte_padel.categoria_duplicada', ['count' => 2]);
+        $this->assertIsString($translated);
+        $this->assertStringNotContainsString(':count', $translated);
+
+        // Verificar creación de cuenta desde Admin (/admin/ceo/usuarios/crear)
+        $dios = self::$pdo->query("SELECT id, uuid, name, email FROM users WHERE id = 14 LIMIT 1")->fetch(\PDO::FETCH_ASSOC);
+        $this->mockSessionUser((int) $dios['id'], (string) $dios['uuid'], (string) $dios['name'], (string) $dios['email'], ['dios']);
+        $auth = new AuthService(new \Laminas\Authentication\AuthenticationService(), self::$db);
+        $adminWithAuth = new AdminController(self::$db, $auth);
+        $testEmail = 'presi.test.' . time() . '@mavoo.fit';
+
+        $this->attachEvent($adminWithAuth, [], 'POST', [
+            'name' => 'Presidente Test',
+            'email' => $testEmail,
+            'password' => 'claveSegura123',
+            'documento' => '11222333-4',
+            'genero' => 'hombre',
+            'roles' => ['admin_padel', 'jugador'],
+        ]);
+        // Simular cabecera AJAX para recibir JsonModel
+        $adminWithAuth->getRequest()->getHeaders()->addHeaderLine('X-Requested-With', 'XMLHttpRequest');
+        $resCreate = $adminWithAuth->crearUsuarioAction();
+        $this->assertInstanceOf(JsonModel::class, $resCreate);
+        $this->assertTrue((bool) $resCreate->getVariable('ok'));
+        $createdUser = $resCreate->getVariable('user');
+        $this->assertSame($testEmail, $createdUser['email']);
+        $this->assertContains('admin_padel', $createdUser['roles']);
+
+        // Verificar login con bcrypt y limpiar usuario temporal
+        $this->assertTrue($auth->login($testEmail, 'claveSegura123'));
+        $createdId = (int) $createdUser['id'];
+        self::$pdo->prepare('DELETE FROM model_has_roles WHERE model_id = ?')->execute([$createdId]);
+        self::$pdo->prepare('DELETE FROM users_detalle WHERE user_id = ?')->execute([$createdId]);
+        self::$pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$createdId]);
     }
 
     public function testJugadorControllerQueries(): void

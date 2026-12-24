@@ -248,15 +248,178 @@ SQL;
 
     public function usuariosAction()
     {
+        $paises = $this->fetchAll('SELECT uuid, pais FROM paises ORDER BY pais ASC');
+        $allRoles = $this->fetchAll('SELECT id, name FROM roles ORDER BY id ASC');
+        $esDios = $this->auth && $this->auth->hasRole('dios');
+        $rolesDisponibles = array_values(array_filter(
+            $allRoles,
+            static fn ($r) => $esDios || ($r['name'] ?? '') !== 'dios'
+        ));
+
+        $flash = $_SESSION['mavoo_flash'] ?? [];
+        unset($_SESSION['mavoo_flash']);
+
         $viewModel = new ViewModel([
             'accessCL' => 'ceo',
             'baseCL' => 'admin.ceo.usuarios',
             'tituloCL' => 'Gestión de Usuarios',
             'TITtituloCL' => 'CEO',
+            'paises' => $paises,
+            'rolesDisponibles' => $rolesDisponibles,
+            'flash' => $flash,
         ]);
         $viewModel->setTemplate('admin/index/usuarios');
 
         return $viewModel;
+    }
+
+    /**
+     * POST /admin/ceo/usuarios/crear
+     * Crea una cuenta de usuario completa (users + users_detalle + model_has_roles + whatsapp opcional).
+     */
+    public function crearUsuarioAction()
+    {
+        $request = $this->getRequest();
+        $isAjax = strtolower((string) $request->getHeader('X-Requested-With')?->getFieldValue()) === 'xmlhttprequest'
+            || str_contains((string) $request->getHeader('Accept')?->getFieldValue(), 'application/json');
+
+        if (! $request->isPost()) {
+            return $isAjax
+                ? new JsonModel(['ok' => false, 'error' => 'Método no permitido'])
+                : $this->redirect()->toRoute('admin.ceo.usuarios');
+        }
+
+        $body = $request->getPost()->toArray();
+        if (empty($body)) {
+            $decoded = json_decode((string) $request->getContent(), true);
+            if (is_array($decoded)) {
+                $body = $decoded;
+            }
+        }
+
+        $name = trim((string) ($body['name'] ?? ''));
+        $email = mb_strtolower(trim((string) ($body['email'] ?? '')), 'UTF-8');
+        $password = (string) ($body['password'] ?? '');
+        if ($password === '') {
+            $password = 'temporal1234';
+        }
+        $paisUuid = trim((string) ($body['pais_uuid'] ?? '')) ?: null;
+        $documento = trim((string) ($body['documento'] ?? '')) ?: null;
+        $nacimiento = trim((string) ($body['nacimiento'] ?? '')) ?: null;
+        $genero = in_array($body['genero'] ?? '', ['hombre', 'mujer'], true) ? (string) $body['genero'] : null;
+        $telefono = preg_replace('/\D+/', '', (string) ($body['telefono'] ?? ''));
+        $rolesInput = $body['roles'] ?? [];
+        if (! is_array($rolesInput)) {
+            $rolesInput = [$rolesInput];
+        }
+        $rolesInput = array_values(array_unique(array_filter(array_map('trim', array_map('strval', $rolesInput)))));
+
+        $fail = function (string $msg) use ($isAjax) {
+            if ($isAjax) {
+                $this->getResponse()->setStatusCode(422);
+
+                return new JsonModel(['ok' => false, 'error' => $msg]);
+            }
+            $_SESSION['mavoo_flash'][] = ['type' => 'danger', 'message' => $msg];
+
+            return $this->redirect()->toRoute('admin.ceo.usuarios');
+        };
+
+        if ($name === '') {
+            return $fail('El nombre completo es obligatorio.');
+        }
+        if ($email === '' || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return $fail('Debes ingresar un correo electrónico válido.');
+        }
+        if (strlen($password) < 6) {
+            return $fail('La contraseña debe tener al menos 6 caracteres.');
+        }
+
+        $exists = $this->fetchOne('SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1', [$email]);
+        if (! empty($exists)) {
+            return $fail("Ya existe una cuenta registrada con el correo {$email}.");
+        }
+
+        // Si no se especificó país, usar Chile por defecto si existe
+        if ($paisUuid === null) {
+            $cl = $this->fetchOne("SELECT uuid FROM paises WHERE pais LIKE '%Chile%' LIMIT 1");
+            $paisUuid = $cl['uuid'] ?? null;
+        }
+
+        $userUuid = Uuid::uuid4()->toString();
+        $passHash = password_hash($password, PASSWORD_BCRYPT);
+        $userId = $this->dbWrite(
+            'INSERT INTO users (uuid, pais_uuid, name, email, email_verified_at, password, created_at, updated_at)
+             VALUES (?, ?, ?, ?, NOW(), ?, NOW(), NOW())',
+            [$userUuid, $paisUuid, $name, $email, $passHash]
+        );
+        if (! $userId) {
+            return $fail('No se pudo crear el usuario en la base de datos.');
+        }
+
+        // Crear users_detalle
+        $this->dbWrite(
+            "INSERT INTO users_detalle (uuid, user_id, nacimiento, genero, idioma, documento, created_at, updated_at)
+             VALUES (?, ?, ?, ?, 'es-CL', ?, NOW(), NOW())",
+            [Uuid::uuid4()->toString(), (int) $userId, $nacimiento, $genero, $documento]
+        );
+
+        // Asignar roles (default: jugador; solo 'dios' puede asignar rol 'dios')
+        if (empty($rolesInput)) {
+            $rolesInput = ['jugador'];
+        }
+        $esDios = $this->auth && $this->auth->hasRole('dios');
+        $assignedRoles = [];
+        foreach ($rolesInput as $roleName) {
+            if ($roleName === 'dios' && ! $esDios) {
+                continue;
+            }
+            $rRow = $this->fetchOne('SELECT id, name FROM roles WHERE name = ? LIMIT 1', [$roleName]);
+            if (! empty($rRow['id'])) {
+                $this->dbWrite(
+                    "INSERT IGNORE INTO model_has_roles (role_id, model_type, model_id) VALUES (?, 'App\\\\Models\\\\User', ?)",
+                    [(int) $rRow['id'], (int) $userId]
+                );
+                $assignedRoles[] = (string) $rRow['name'];
+            }
+        }
+
+        // Registrar WhatsApp opcional
+        if ($telefono !== '') {
+            $wa = $this->fetchOne('SELECT id FROM whatsapp WHERE numero = ? LIMIT 1', [$telefono]);
+            if (empty($wa)) {
+                $this->dbWrite(
+                    'INSERT INTO whatsapp (uuid, numero, defecto, created_at, updated_at) VALUES (?, ?, 0, NOW(), NOW())',
+                    [Uuid::uuid4()->toString(), $telefono]
+                );
+                $wa = $this->fetchOne('SELECT id FROM whatsapp WHERE numero = ? LIMIT 1', [$telefono]);
+            }
+            if (! empty($wa['id'])) {
+                $this->dbWrite(
+                    'INSERT IGNORE INTO user_whatsapp (user_id, whatsapp_id, defecto, created_at, updated_at) VALUES (?, ?, 1, NOW(), NOW())',
+                    [(int) $userId, (int) $wa['id']]
+                );
+            }
+        }
+
+        $msg = "Usuario '{$name}' ({$email}) creado correctamente con roles: " . implode(', ', $assignedRoles) . '.';
+        if ($isAjax) {
+            return new JsonModel([
+                'ok' => true,
+                'message' => $msg,
+                'user' => [
+                    'id' => (int) $userId,
+                    'uuid' => $userUuid,
+                    'name' => $name,
+                    'email' => $email,
+                    'roles' => $assignedRoles,
+                ],
+            ]);
+        }
+
+        $_SESSION['mavoo_flash'][] = ['type' => 'success', 'message' => $msg];
+
+        return $this->redirect()->toRoute('admin.ceo.usuarios');
     }
 
     public function estadisticasAction()

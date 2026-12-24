@@ -103,7 +103,7 @@ if (! function_exists('__')) {
 
         if (is_string($current)) {
             foreach ($replace as $k => $v) {
-                $current = str_replace(':'.$k, $v, $current);
+                $current = str_replace(':'.$k, is_scalar($v) || $v === null ? (string) $v : '', $current);
             }
 
             return $current;

@@ -107,6 +107,13 @@ return [
                             'defaults' => ['action' => 'buscarUsuario'],
                         ],
                     ],
+                    'crear' => [
+                        'type' => Literal::class,
+                        'options' => [
+                            'route' => '/crear',
+                            'defaults' => ['action' => 'crearUsuario'],
+                        ],
+                    ],
                     'modal' => [
                         'type' => Segment::class,
                         'options' => [
