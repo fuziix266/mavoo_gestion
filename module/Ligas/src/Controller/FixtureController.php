@@ -1065,6 +1065,11 @@ class FixtureController extends AbstractActionController
         if (! $eventoId || ! $catId || ! $partidoIdx) {
             return new JsonModel(['ok' => false, 'success' => false, 'error' => 'Datos requeridos']);
         }
+        if (empty($sets) && $wo === null && $descalificado === null && $ganador === '') {
+            $this->getResponse()->setStatusCode(422);
+
+            return new JsonModel(['ok' => false, 'success' => false, 'error' => 'Debes ingresar al menos un set o marcar WO / Descalificado']);
+        }
 
         $horaInicioIn = trim((string) ($data['hora_inicio'] ?? ''));
         $horaFinIn = trim((string) ($data['hora_fin'] ?? ''));
@@ -1127,6 +1132,11 @@ class FixtureController extends AbstractActionController
         $partidoIdx = (int) ($data['partido_idx'] ?? 0);
         if (! $eventoId || ! $catId || ! $partidoIdx) {
             return new JsonModel(['ok' => false, 'success' => false, 'error' => 'Datos requeridos']);
+        }
+        if (empty($sets) && $wo === null && $descalificado === null && $ganador === '') {
+            $this->getResponse()->setStatusCode(422);
+
+            return new JsonModel(['ok' => false, 'success' => false, 'error' => 'Debes ingresar al menos un set o marcar WO / Descalificado']);
         }
         $prog = $this->fetchOne('SELECT id, duelos FROM mod_gestion_fixture_prog WHERE mod_evento_id = ? LIMIT 1', [$eventoId]);
         $duelos = $prog ? (json_decode((string) ($prog['duelos'] ?? '[]'), true) ?: []) : [];

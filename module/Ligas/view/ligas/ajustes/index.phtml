@@ -39,9 +39,9 @@ $paises = $this->paises;
                         <div class="mt-1 mb-3">
                             <label class="form-label"><?= __('deporte_padel.etiqueta_evento') ?></label>
                             <select name="selector_evento" class="select-example form-select select-basic" onchange="if(this.value) window.location.href=this.value">
-                                <option value=""><?= $evento ? __('deporte_padel.evento_seleccionado') . $evento['titulo'] : __('deporte_padel.seleccionar_evento') ?></option>
-                                <?php foreach($eventos as $ev): ?>
-                                    <option value="<?= $this->url('ligas.ajustes.edit', ['deporte' => $deporte ?? 'padel', 'uuid' => $ev['uuid']]) ?>" <?= $evento && $evento['id'] === $ev['id'] ? 'selected' : '' ?>><?= $ev['titulo'] ?></option>
+                                <option value=""><?= $evento ? $this->escapeHtml(__('deporte_padel.evento_seleccionado') . (trim((string) ($evento['titulo'] ?? '')) !== '' ? $evento['titulo'] : '(Sin título)')) : __('deporte_padel.seleccionar_evento') ?></option>
+                                <?php foreach($eventos as $ev): $evTit = trim((string) ($ev['titulo'] ?? '')); ?>
+                                    <option value="<?= $this->url('ligas.ajustes.edit', ['deporte' => $deporte ?? 'padel', 'uuid' => $ev['uuid']]) ?>" <?= $evento && $evento['id'] === $ev['id'] ? 'selected' : '' ?>><?= $this->escapeHtml($evTit !== '' ? $evTit : '(Sin título #' . (int) ($ev['id'] ?? 0) . ')') ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
@@ -70,15 +70,15 @@ $paises = $this->paises;
                     <div class="app-form">
                         <?php $bloqueados = is_string($ultimoAjuste['campos_bloqueados'] ?? null) ? (json_decode($ultimoAjuste['campos_bloqueados'], true) ?: []) : (array)($ultimoAjuste['campos_bloqueados'] ?? []); ?>
                         <form method="POST" action="<?= $this->url('ligas.ajustes.guardar', ['deporte' => $deporte]) ?>" enctype="multipart/form-data">
-                            <input type="hidden" name="uuid" value="<?= $evento['uuid'] ?? '' ?>">
+                            <input type="hidden" name="uuid" value="<?= $this->escapeHtmlAttr((string) ($evento['uuid'] ?? '')) ?>">
                             <div class="row">
                                 <div class="col-md-6 mb-3">
                                     <label class="form-label"><?= __('deporte_padel.nombre_evento') ?></label>
-                                    <input type="text" name="nombre_evento" class="form-control" value="<?= old('nombre_evento', $ultimoAjuste['nombre_evento'] ?? $evento['titulo'] ?? 'Nuevo evento sin título') ?>" <?= in_array('nombre_evento', $bloqueados) ? 'readonly disabled' : '' ?>>
+                                    <input type="text" name="nombre_evento" class="form-control" value="<?= $this->escapeHtmlAttr((string) old('nombre_evento', $ultimoAjuste['nombre_evento'] ?? $evento['titulo'] ?? 'Nuevo evento sin título')) ?>" <?= in_array('nombre_evento', $bloqueados) ? 'readonly disabled' : '' ?>>
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <label class="form-label"><?= __('deporte_padel.fecha_inicio') ?></label>
-                                    <input type="date" name="fecha_inicio" class="form-control" value="<?= old('fecha_inicio', $ultimoAjuste['fecha_inicio'] ?? '') ?>" <?= in_array('fecha_inicio', $bloqueados) ? 'readonly disabled' : '' ?>>
+                                    <input type="date" name="fecha_inicio" class="form-control" value="<?= $this->escapeHtmlAttr((string) old('fecha_inicio', $ultimoAjuste['fecha_inicio'] ?? '')) ?>" <?= in_array('fecha_inicio', $bloqueados) ? 'readonly disabled' : '' ?>>
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <label class="form-label"><?= __('deporte_padel.pais') ?></label>
@@ -86,21 +86,21 @@ $paises = $this->paises;
                                     <select name="pais_uuid" class="form-select" <?= $bloqueado ? 'disabled' : '' ?>>
                                         <option value=""><?= __('deporte_padel.seleccionar_pais') ?></option>
                                         <?php foreach($paises as $pais): ?>
-                                            <option value="<?= $pais['uuid'] ?>" <?= $paisSeleccionado === $pais['uuid'] ? 'selected' : '' ?>><?= $pais['pais'] ?></option>
+                                            <option value="<?= $this->escapeHtmlAttr((string) $pais['uuid']) ?>" <?= $paisSeleccionado === $pais['uuid'] ? 'selected' : '' ?>><?= $this->escapeHtml((string) $pais['pais']) ?></option>
                                         <?php endforeach; ?>
                                     </select>
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <label class="form-label"><?= __('deporte_padel.direccion') ?></label>
-                                    <input type="text" name="direccion" class="form-control" value="<?= old('direccion', $ultimoAjuste['direccion'] ?? '') ?>" placeholder="<?= __('deporte_padel.placeholder_direccion') ?>" <?= in_array('direccion', $bloqueados) ? 'readonly disabled' : '' ?>>
+                                    <input type="text" name="direccion" class="form-control" value="<?= $this->escapeHtmlAttr((string) old('direccion', $ultimoAjuste['direccion'] ?? '')) ?>" placeholder="<?= __('deporte_padel.placeholder_direccion') ?>" <?= in_array('direccion', $bloqueados) ? 'readonly disabled' : '' ?>>
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <label class="form-label"><?= __('deporte_padel.correo_notificaciones') ?></label>
-                                    <input type="email" name="correo_notificaciones" class="form-control" placeholder="<?= __('deporte_padel.placeholder_correo') ?>" <?= in_array('correo_notificaciones', $bloqueados) ? 'readonly disabled' : '' ?> value="<?= old('correo_notificaciones', $ultimoAjuste['correo_notificaciones'] ?? '') ?>">
+                                    <input type="email" name="correo_notificaciones" class="form-control" placeholder="<?= __('deporte_padel.placeholder_correo') ?>" <?= in_array('correo_notificaciones', $bloqueados) ? 'readonly disabled' : '' ?> value="<?= $this->escapeHtmlAttr((string) old('correo_notificaciones', $ultimoAjuste['correo_notificaciones'] ?? '')) ?>">
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <label class="form-label"><?= __('deporte_padel.telefono') ?></label>
-                                    <input type="text" name="telefono" class="form-control" placeholder="<?= __('deporte_padel.placeholder_telefono') ?>" <?= in_array('telefono', $bloqueados) ? 'readonly disabled' : '' ?> value="<?= old('telefono', $ultimoAjuste['telefono'] ?? '') ?>">
+                                    <input type="text" name="telefono" class="form-control" placeholder="<?= __('deporte_padel.placeholder_telefono') ?>" <?= in_array('telefono', $bloqueados) ? 'readonly disabled' : '' ?> value="<?= $this->escapeHtmlAttr((string) old('telefono', $ultimoAjuste['telefono'] ?? '')) ?>">
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <label class="form-label"><?= __('deporte_padel.modalidad') ?></label>
@@ -135,11 +135,11 @@ $paises = $this->paises;
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <label class="form-label"><?= __('deporte_padel.inicio_inscripcion') ?></label>
-                                    <input type="datetime-local" name="inscripciones_inicio" class="form-control" <?= in_array('inscripciones_inicio', $bloqueados) ? 'readonly disabled' : '' ?> value="<?= old('inscripciones_inicio', $ultimoAjuste['inscripciones_inicio'] ?? '') ?>">
+                                    <input type="datetime-local" name="inscripciones_inicio" class="form-control" <?= in_array('inscripciones_inicio', $bloqueados) ? 'readonly disabled' : '' ?> value="<?= $this->escapeHtmlAttr((string) old('inscripciones_inicio', $ultimoAjuste['inscripciones_inicio'] ?? '')) ?>">
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <label class="form-label"><?= __('deporte_padel.cierre_inscripcion') ?></label>
-                                    <input type="datetime-local" name="inscripciones_cierre" class="form-control" <?= in_array('inscripciones_cierre', $bloqueados) ? 'readonly disabled' : '' ?> value="<?= old('inscripciones_cierre', $ultimoAjuste['inscripciones_cierre'] ?? '') ?>">
+                                    <input type="datetime-local" name="inscripciones_cierre" class="form-control" <?= in_array('inscripciones_cierre', $bloqueados) ? 'readonly disabled' : '' ?> value="<?= $this->escapeHtmlAttr((string) old('inscripciones_cierre', $ultimoAjuste['inscripciones_cierre'] ?? '')) ?>">
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <label class="form-label"><?= __('deporte_padel.restricciones_horarias_total') ?></label>
@@ -161,11 +161,11 @@ $paises = $this->paises;
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <label class="form-label"><?= __('deporte_padel.pagina_web') ?></label>
-                                    <input type="text" name="pagina_web" class="form-control" placeholder="<?= __('deporte_padel.placeholder_pagina_web') ?>" <?= in_array('pagina_web', $bloqueados) ? 'readonly disabled' : '' ?> value="<?= old('pagina_web', $ultimoAjuste['pagina_web'] ?? '') ?>">
+                                    <input type="text" name="pagina_web" class="form-control" placeholder="<?= __('deporte_padel.placeholder_pagina_web') ?>" <?= in_array('pagina_web', $bloqueados) ? 'readonly disabled' : '' ?> value="<?= $this->escapeHtmlAttr((string) old('pagina_web', $ultimoAjuste['pagina_web'] ?? '')) ?>">
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <label class="form-label"><?= __('deporte_padel.valor_inscripcion') ?></label>
-                                    <input type="text" name="valor_inscripcion" class="form-control" placeholder="<?= __('deporte_padel.placeholder_valor_inscripcion') ?>" <?= in_array('valor_inscripcion', $bloqueados) ? 'readonly disabled' : '' ?> value="<?= old('valor_inscripcion', $ultimoAjuste['valor_inscripcion'] ?? '') ?>">
+                                    <input type="number" step="0.01" min="0" name="valor_inscripcion" class="form-control" placeholder="<?= __('deporte_padel.placeholder_valor_inscripcion') ?>" <?= in_array('valor_inscripcion', $bloqueados) ? 'readonly disabled' : '' ?> value="<?= $this->escapeHtmlAttr((string) old('valor_inscripcion', $ultimoAjuste['valor_inscripcion'] ?? '')) ?>">
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <label class="form-label"><?= __('deporte_padel.descripcion_evento') ?></label>
@@ -176,7 +176,7 @@ $paises = $this->paises;
                                 <div class="col-md-6 mb-3 pt-5">
                                     <label class="form-label"><?= __('deporte_padel.afiche_promocional') ?></label>
                                     <div class="d-flex align-items-center gap-3">
-                                        <img src="<?= $ultimoAjuste['afiche_promocional_min'] ?? '/assets/images/avatar/defecto.jpg' ?>" alt="Foto actual" width="64" class="border shadow-sm">
+                                        <img src="<?= $this->escapeHtmlAttr((string) ($ultimoAjuste['afiche_promocional_min'] ?? $this->basePath('assets/images/avatar/defecto.jpg'))) ?>" onerror="this.onerror=null;this.src='<?= $this->escapeHtmlAttr($this->basePath('assets/images/avatar/defecto.jpg')) ?>';" alt="Foto actual" width="64" class="border shadow-sm">
                                         <input class="form-control form-control-sm" type="file" name="filepond" id="filepond" accept="image/png, image/jpeg, image/gif" <?= in_array('filepond', $bloqueados) ? 'readonly disabled' : '' ?> style="width: 100%;">
                                     </div>
                                     <div class="form-text text-muted mt-1"><?= __('deporte_padel.formato_foto') ?></div>

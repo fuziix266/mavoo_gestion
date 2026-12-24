@@ -191,6 +191,18 @@ $(document).ready(function () {
 
     $('.select2-search__field').prop('disabled', false);
 
+    $('#modalCrearUsuario').on('show.bs.modal', function () {
+        $('#crearUsuarioModalAlert').html('');
+    });
+
+    $('#formCrearUsuario').on('input change', 'input, select', function () {
+        $('#crearUsuarioModalAlert').html('');
+    });
+
+    $('#btnGuardarNuevoUsuario').on('click', function () {
+        $('#crearUsuarioModalAlert').html('');
+    });
+
     $('#formCrearUsuario').on('submit', function (e) {
         e.preventDefault();
         var form = this;
@@ -246,6 +258,9 @@ $(document).ready(function () {
                 if (!form) return;
 
                 var clone = form.cloneNode(true);
+                clone.querySelectorAll('[id]').forEach(function (el) {
+                    el.removeAttribute('id');
+                });
                 clone.querySelectorAll('input, select, textarea').forEach(function (el) {
                     el.disabled = true;
                 });

@@ -45,11 +45,11 @@ $categorias = $this->categorias ?? [];
                         <div class="mt-1 mb-3">
                             <label class="form-label"><?= __('deporte_padel.evento') ?></label>
                             <select name="selector_evento" class="select-example form-select select-basic" onchange="if(this.value) window.location.href=this.value">
-                                <option value=""><?= $evento ? __('deporte_padel.evento_seleccionado') . $evento['titulo'] : __('deporte_padel.seleccione_evento') ?></option>
-                                <?php foreach($eventos as $ev): ?>
+                                <option value=""><?= $evento ? $this->escapeHtml(__('deporte_padel.evento_seleccionado') . (trim((string) ($evento['titulo'] ?? '')) !== '' ? $evento['titulo'] : '(Sin título)')) : __('deporte_padel.seleccione_evento') ?></option>
+                                <?php foreach($eventos as $ev): $evTit = trim((string) ($ev['titulo'] ?? '')); ?>
                                     <option value="<?= $this->url('ligas.ajustes.edit', ['deporte' => $deporte, 'uuid' => $ev['uuid']]) ?>"
                                             <?= $evento && $evento['id'] === $ev['id'] ? 'selected' : '' ?>>
-                                        <?= $ev['titulo'] ?>
+                                        <?= $this->escapeHtml($evTit !== '' ? $evTit : '(Sin título #' . (int) ($ev['id'] ?? 0) . ')') ?>
                                     </option>
                                 <?php endforeach; ?>
                             </select>
@@ -166,11 +166,11 @@ $categorias = $this->categorias ?? [];
                                                         <input type="color" class="form-control color-input" value="<?= $cat['color'] ?>" data-id="<?= $cat['id'] ?>">
                                                     </div>
                                                     <div class="h-30 w-30 d-flex-center b-r-50 overflow-hidden me-2">
-                                                        <?= $cat['icono'] ?? '' ?>
+                                                        <?= render_categoria_icono($cat['icono'] ?? '') ?>
                                                     </div>
                                                     <div>
-                                                        <h6 class="f-s-15 mb-0"><?= $cat['titulo'] ?></h6>
-                                                        <p class="text-secondary f-s-13 mb-0"><?= $cat['subtitulo'] ?? '' ?></p>
+                                                        <h6 class="f-s-15 mb-0"><?= $this->escapeHtml((string) ($cat['titulo'] ?? '')) ?></h6>
+                                                        <p class="text-secondary f-s-13 mb-0"><?= $this->escapeHtml((string) ($cat['subtitulo'] ?? '')) ?></p>
                                                     </div>
                                                 </div>
                                             </td>
@@ -242,9 +242,9 @@ $categorias = $this->categorias ?? [];
                             </div>
                         </div>
                         <div class="modal fade" id="modalEstructura" tabindex="-1" aria-labelledby="modalEstructuraLabel" aria-hidden="true">
-                            <div class="modal-dialog modal-lg">
+                            <div class="modal-dialog modal-lg modal-dialog-scrollable">
                                 <div class="modal-content">
-                                    <form method="POST" action="" id="formEstructura" class="form-categorias-ajax">
+                                    <form method="POST" action="" id="formEstructura" class="form-categorias-ajax" style="display:flex; flex-direction:column; max-height:100%; overflow:hidden;">
                                         <div class="modal-header">
                                             <h5 class="modal-title"><?= __('deporte_padel.seleccionar_estructura') ?></h5>
                                             <button type="button" class="btn-close m-0" data-bs-dismiss="modal" aria-label="<?= __('deporte_padel.cancelar') ?>"></button>
@@ -356,14 +356,14 @@ $categorias = $this->categorias ?? [];
 				                                    <td>
 				                                        <div class="d-flex justify-content-left align-items-center">
 				                                            <div class="h-30 w-30 d-flex-center b-r-50 overflow-hidden me-2">
-				                                                <?= $cat['icono'] ?? '' ?>
+				                                                <?= render_categoria_icono($cat['icono'] ?? '') ?>
 				                                            </div>
 				                                            <div>
-				                                                <h6 class="f-s-15 mb-0"><?= $cat['titulo'] ?></h6>
+				                                                <h6 class="f-s-15 mb-0"><?= $this->escapeHtml((string) ($cat['titulo'] ?? '')) ?></h6>
 				                                            </div>
 				                                        </div>
 				                                    </td>
-				                                    <td><?= $cat['subtitulo'] ?? '' ?></td>
+				                                    <td><?= $this->escapeHtml((string) ($cat['subtitulo'] ?? '')) ?></td>
 				                                    <td>
 				                                        <button type="button" class="btn btn-light-danger icon-btn b-r-4" onclick="eliminarAcceso(<?= $cat['id'] ?>)">
 				                                            <i class="ti ti-trash text-danger"></i>
@@ -650,7 +650,7 @@ function mostrarReglas(id) {
     fetch(baseUrl)
         .then(res => res.json())
         .then(data => {
-            document.getElementById('modalContenidoReglas').innerHTML = data.html;
+            document.getElementById('modalContenidoReglas').innerHTML = data.html || '<p class="text-muted mb-0">Sin reglas configuradas.</p>';
             const modal = new bootstrap.Modal(document.getElementById('modalReglas'));
             modal.show();
         })

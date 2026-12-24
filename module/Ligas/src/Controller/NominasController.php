@@ -625,20 +625,34 @@ class NominasController extends AbstractActionController
         }
         $data = $this->getRequest()->getPost()->toArray();
         $nominaUuid = trim((string) ($data['nomina_uuid'] ?? ''));
-        $ranking = isset($data['ranking']) && $data['ranking'] !== '' ? (int) $data['ranking'] : null;
         if ($nominaUuid === '') {
             return new JsonModel(['ok' => false, 'error' => 'nomina_uuid requerido']);
         }
+
+        $rawRanking = $data['rankingt_manual'] ?? ($data['ranking'] ?? null);
+        $rawTrim = $rawRanking === null ? '' : trim((string) $rawRanking);
+        if ($rawTrim !== '' && ! preg_match('/^-?\d+$/', $rawTrim)) {
+            $this->getResponse()->setStatusCode(422);
+
+            return new JsonModel(['ok' => false, 'error' => 'El ranking manual debe ser un número entero']);
+        }
+        $ranking = $rawTrim !== '' ? max(0, (int) $rawTrim) : null;
+
         $ok = $this->dbWrite(
             'UPDATE mod_gestion_nominas SET rankingt_manual = ?, updated_at = NOW() WHERE uuid = ?',
             [$ranking, $nominaUuid]
         );
 
+        $nomRow = $this->dbQuery('SELECT rankingt_auto FROM mod_gestion_nominas WHERE uuid = ? LIMIT 1', [$nominaUuid]);
+        $autoRank = (int) ($nomRow[0]['rankingt_auto'] ?? 0);
+        $autoHtml = '<i class="ti ti-star" style="font-size: 20px; color: gold;"></i> ' . $autoRank;
+
         return new JsonModel([
             'ok' => (bool) $ok,
             'nomina_uuid' => $nominaUuid,
             'rankingt_manual' => $ranking,
-            'rankingt_auto_html' => (string) ($ranking ?? 0),
+            'rankingt_auto' => $autoRank,
+            'rankingt_auto_html' => $autoHtml,
         ]);
     }
 

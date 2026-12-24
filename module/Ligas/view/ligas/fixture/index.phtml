@@ -133,11 +133,11 @@ $categoriasRows = $this->categoriasRows ?? [];
                             <div class="mt-1 mb-3">
                                 <label class="form-label"><?= __('deporte_padel.evento') ?>:</label>
                                 <select name="selector_evento" class="select-example form-select select-basic" onchange="if(this.value) window.location.href=this.value">
-                                    <option value=""><?= $evento ? __('deporte_padel.evento_seleccionado') . ': ' . $evento['titulo'] : __('deporte_padel.seleccione_evento') ?></option>
-                                    <?php foreach($eventos as $ev): ?>
+                                    <option value=""><?= $evento ? $this->escapeHtml(__('deporte_padel.evento_seleccionado') . ': ' . (trim((string) ($evento['titulo'] ?? '')) !== '' ? $evento['titulo'] : '(Sin título)')) : __('deporte_padel.seleccione_evento') ?></option>
+                                    <?php foreach($eventos as $ev): $evTit = trim((string) ($ev['titulo'] ?? '')); ?>
                                         <option value="<?= $this->url('ligas.ajustes.edit', ['deporte' => $deporte, 'uuid' => $ev['uuid']]) ?>"
                                             <?= $evento && ($evento['id'] ?? '') === $ev['id'] ? 'selected' : '' ?>>
-                                            <?= $ev['titulo'] ?>
+                                            <?= $this->escapeHtml($evTit !== '' ? $evTit : '(Sin título #' . (int) ($ev['id'] ?? 0) . ')') ?>
                                         </option>
                                     <?php endforeach; ?>
                                 </select>
@@ -266,7 +266,7 @@ $categoriasRows = $this->categoriasRows ?? [];
                         <div class="card-body">
                             <div class="d-flex justify-content-left align-items-center">
                                 <div class="h-30 w-30 d-flex-center b-r-50 overflow-hidden me-2">
-                                    <?= $catIcono ?>
+                                    <?= render_categoria_icono($catIcono) ?>
                                 </div>
                                 <div>
                                     <h6 class="f-s-15 mb-0"><?= $this->escapeHtml((string) $catTitulo) ?></h6>
@@ -517,7 +517,10 @@ $categoriasRows = $this->categoriasRows ?? [];
                                                                     return 'Pareja no definida<br/><br/>';
                                                                 }
                                                                 $det = $noms[$pKey]->detalles ?? [];
-                                                                $names = array_filter(array_map(static fn($d) => is_array($d) ? ($d[$field] ?? ($d['name'] ?? '')) : ($d->$field ?? ($d->name ?? '')), $det));
+                                                                $names = array_filter(array_map(static function ($d) use ($field) {
+                                                                    $val = is_array($d) ? ($d[$field] ?? ($d['name'] ?? '')) : ($d->$field ?? ($d->name ?? ''));
+                                                                    return $val !== '' ? htmlspecialchars((string) $val, ENT_QUOTES, 'UTF-8') : '';
+                                                                }, $det));
                                                                 return !empty($names) ? implode('<br/>', $names) : 'Pareja no definida<br/><br/>';
                                                             };
                                                             if ($deporte == 'futbol') {
@@ -546,7 +549,7 @@ $categoriasRows = $this->categoriasRows ?? [];
                                                 <td style="border: 1px dashed <?= $isBloqueado ? '#d6d6d6' : ($partido ? '#e45656' : '#d6d6d6') ?>; border-radius: 8px; padding: 12px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; <?= $isBloqueado ? 'background: #f9e3e3;' : ($partido ? 'box-shadow: 0 2px 4px '.$categoria->color.'; background: '.($isIniciado ? ($ganador ? '#fffae5' : '#e6ffe6') : '#fff').';' : '') ?> font-size: 10px; width: 140px; min-width: 140px; max-width: 140px; padding: 4px; line-height: 1.2; text-align: center; font-family: sans-serif;">
                                                     <?php if($partido): ?>
                                                         <strong><?= __('deporte_padel.partido') ?> <?= $partido['partido_idx'] ?> <?= __('deporte_padel.de') ?> <?= $totalPartidos ?></strong><br/>
-                                                        <span style="font-size: 9px; color: #555;"><?= $titulo ?> <?= $subtitulo ?></span><br/>
+                                                        <span style="font-size: 9px; color: #555;"><?= $this->escapeHtml((string) $titulo) ?> <?= $this->escapeHtml((string) $subtitulo) ?></span><br/>
                                                         <div style="width: 80%; height: 4px; background-color: <?= $categoria->color ?>; margin: 4px auto;"></div>
                                                         <strong style="font-size: 9px; color: #222;"><?= $partidoData['fase'] == 'GRUPOS' ? __('deporte_padel.grupo') : $partidoData['fase'] ?> <?= $partidoData['letra'] ?? '' ?></strong><br/>
                                                         <?php
@@ -819,6 +822,10 @@ $categoriasRows = $this->categoriasRows ?? [];
             const fixtureTableBody = document.getElementById('fixtureTableBody');
             mostrarFixtureBtn.addEventListener('click', function () {
                 const eventoId = this.dataset.eventoId;
+                if (!eventoId) {
+                    alert('Selecciona un evento primero.');
+                    return;
+                }
                 fetch('<?= $this->url('ligas.fixture.links', ['deporte' => $deporte]) ?>?evento_id=' + eventoId, {
                     method: 'GET',
                     headers: {
@@ -1210,6 +1217,7 @@ $('.registrar-resultado, .editar-resultado').click(function() {
     }
     $('#horaInicio').val('');
     $('#horaFin').val('');
+    $('#woParejaA, #woParejaB, #descalificarParejaA, #descalificarParejaB').removeClass('active border border-dark border-3');
     let currentDueloResponse = null;
     $.ajax({
         url: '<?= $this->url("ligas.fixture.duelo", ["deporte" => $deporte]) ?>',
@@ -1230,6 +1238,20 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                     response.parejaB_nombre ? response.parejaB_nombre.replace(/,/g, '<br/>') : ''
                 );
                 if (response.duelo) {
+                    if (response.duelo.wo) {
+                        if (String(response.duelo.wo) === String(response.parejaA) || String(response.duelo.wo) === '1' || response.duelo.wo === 'parejaA') {
+                            $('#woParejaA').addClass('active border border-dark border-3');
+                        } else if (String(response.duelo.wo) === String(response.parejaB) || String(response.duelo.wo) === '2' || response.duelo.wo === 'parejaB') {
+                            $('#woParejaB').addClass('active border border-dark border-3');
+                        }
+                    }
+                    if (response.duelo.descalificado) {
+                        if (String(response.duelo.descalificado) === String(response.parejaA) || String(response.duelo.descalificado) === '1' || response.duelo.descalificado === 'parejaA') {
+                            $('#descalificarParejaA').addClass('active border border-dark border-3');
+                        } else if (String(response.duelo.descalificado) === String(response.parejaB) || String(response.duelo.descalificado) === '2' || response.duelo.descalificado === 'parejaB') {
+                            $('#descalificarParejaB').addClass('active border border-dark border-3');
+                        }
+                    }
                     for (let i = 0; i < 5; i++) {
                         if (response.duelo.sets && response.duelo.sets[i]) {
                             $(`#set${i + 1}ParejaA`).val(response.duelo.sets[i][0]);
@@ -1262,6 +1284,13 @@ $('.registrar-resultado, .editar-resultado').click(function() {
             alert('<?= __('deporte_padel.error_cargar_duelo') ?>: ' + (xhr.responseJSON?.error || xhr.statusText || 'Error'));
         }
     });
+    $('#woParejaA, #woParejaB, #descalificarParejaA, #descalificarParejaB').off('click').on('click', function() {
+        const wasActive = $(this).hasClass('active');
+        $('#woParejaA, #woParejaB, #descalificarParejaA, #descalificarParejaB').removeClass('active border border-dark border-3');
+        if (!wasActive) {
+            $(this).addClass('active border border-dark border-3');
+        }
+    });
     $('#guardarResultadoBtn').off('click').on('click', function() {
     		cargando();
         const sets = [];
@@ -1285,6 +1314,13 @@ $('.registrar-resultado, .editar-resultado').click(function() {
                 sets.push(null);
             }
         }
+        const woVal = $('#woParejaA').hasClass('active') ? (currentDueloResponse?.parejaA ?? 1) : ($('#woParejaB').hasClass('active') ? (currentDueloResponse?.parejaB ?? 2) : null);
+        const descVal = $('#descalificarParejaA').hasClass('active') ? (currentDueloResponse?.parejaA ?? 1) : ($('#descalificarParejaB').hasClass('active') ? (currentDueloResponse?.parejaB ?? 2) : null);
+        if (setCount === 0 && woVal === null && descVal === null) {
+            cerrarCargando();
+            alert('Debes ingresar al menos un set o marcar WO / Descalificado.');
+            return;
+        }
         const data = {
             evento_id: eventoId,
             sede_id: sedeId,
@@ -1296,8 +1332,8 @@ $('.registrar-resultado, .editar-resultado').click(function() {
             ganador: $('#ganadorSelect').val(),
             hora_inicio: $('#horaInicio').val(),
             hora_fin: $('#horaFin').val(),
-            wo: $('#woParejaA').hasClass('active') ? (currentDueloResponse?.parejaA ?? 1) : ($('#woParejaB').hasClass('active') ? (currentDueloResponse?.parejaB ?? 2) : null),
-            descalificado: $('#descalificarParejaA').hasClass('active') ? (currentDueloResponse?.parejaA ?? 1) : ($('#descalificarParejaB').hasClass('active') ? (currentDueloResponse?.parejaB ?? 2) : null),
+            wo: woVal,
+            descalificado: descVal,
             accion: accion,
             _token: '<?= csrf_token() ?>'
         };
@@ -1588,8 +1624,12 @@ $('.registrar-resultado, .editar-resultado').click(function() {
 
             document.querySelectorAll('.programar-grupos').forEach(button => {
                 button.addEventListener('click', function () {
-                		cargando();
                     const eventoId = this.getAttribute('data-evento-id');
+                    if (!eventoId) {
+                        alert('Selecciona un evento primero.');
+                        return;
+                    }
+                    cargando();
                     fetch('<?= $this->url('ligas.fixture.programar-grupos', ['deporte' => $deporte]) ?>', {
                         method: 'POST',
                         headers: {
@@ -1613,8 +1653,12 @@ $('.registrar-resultado, .editar-resultado').click(function() {
             });
             document.querySelectorAll('.programar-eliminatorias').forEach(button => {
                 button.addEventListener('click', function () {
-                		cargando();
                     const eventoId = this.getAttribute('data-evento-id');
+                    if (!eventoId) {
+                        alert('Selecciona un evento primero.');
+                        return;
+                    }
+                    cargando();
                     fetch('<?= $this->url('ligas.fixture.programar-eliminatorias', ['deporte' => $deporte]) ?>', {
                         method: 'POST',
                         headers: {
@@ -1638,8 +1682,12 @@ $('.registrar-resultado, .editar-resultado').click(function() {
             });
             document.querySelectorAll('.reset').forEach(button => {
                 button.addEventListener('click', function () {
-                		cargando();
                     const eventoId = this.getAttribute('data-evento-id');
+                    if (!eventoId) {
+                        alert('Selecciona un evento primero.');
+                        return;
+                    }
+                    cargando();
                     fetch('<?= $this->url('ligas.fixture.reset', ['deporte' => $deporte]) ?>', {
                         method: 'POST',
                         headers: {
@@ -1663,8 +1711,12 @@ $('.registrar-resultado, .editar-resultado').click(function() {
             });
             document.querySelectorAll('.reset-total').forEach(button => {
                 button.addEventListener('click', function () {
-                		cargando();
                     const eventoId = this.getAttribute('data-evento-id');
+                    if (!eventoId) {
+                        alert('Selecciona un evento primero.');
+                        return;
+                    }
+                    cargando();
                     fetch('<?= $this->url('ligas.fixture.reset-total', ['deporte' => $deporte]) ?>', {
                         method: 'POST',
                         headers: {

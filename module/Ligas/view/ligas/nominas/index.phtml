@@ -48,9 +48,9 @@ $nominas = $this->nominas ?? [];
                         <div class="mt-1 mb-3">
                             <label class="form-label">Evento:</label>
                             <select name="selector_evento" class="select-example form-select select-basic" onchange="if(this.value) window.location.href=this.value">
-                                <option value=""><?= $evento ? __('deporte_padel.evento_seleccionado') . $evento['titulo'] : __('deporte_padel.seleccione_evento') ?></option>
-                                <?php foreach($eventos as $ev): ?>
-                                    <option value="<?= $this->url('ligas.ajustes.edit', ['deporte' => $deporte, 'uuid' => $ev['uuid']]) ?>" <?= $evento && ($evento['id'] ?? '') === $ev['id'] ? 'selected' : '' ?>><?= $ev['titulo'] ?></option>
+                                <option value=""><?= $evento ? $this->escapeHtml(__('deporte_padel.evento_seleccionado') . (trim((string) ($evento['titulo'] ?? '')) !== '' ? $evento['titulo'] : '(Sin título)')) : __('deporte_padel.seleccione_evento') ?></option>
+                                <?php foreach($eventos as $ev): $evTit = trim((string) ($ev['titulo'] ?? '')); ?>
+                                    <option value="<?= $this->url('ligas.ajustes.edit', ['deporte' => $deporte, 'uuid' => $ev['uuid']]) ?>" <?= $evento && ($evento['id'] ?? '') === $ev['id'] ? 'selected' : '' ?>><?= $this->escapeHtml($evTit !== '' ? $evTit : '(Sin título #' . (int) ($ev['id'] ?? 0) . ')') ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
@@ -183,7 +183,7 @@ $nominas = $this->nominas ?? [];
                 <div class="card">
                     <div class="card-body">
                         <div class="d-flex justify-content-left align-items-center">
-                            <div class="h-30 w-30 d-flex-center b-r-50 overflow-hidden me-2"><?= $catIcono ?></div>
+                            <div class="h-30 w-30 d-flex-center b-r-50 overflow-hidden me-2"><?= render_categoria_icono($catIcono) ?></div>
                             <div>
                                 <h6 class="f-s-15 mb-0"><?= $this->escapeHtml((string) $catTitulo) ?></h6>
                                 <p class="text-secondary f-s-13 mb-0"><?= $this->escapeHtml((string) $catSubtitulo) ?></p>
@@ -306,15 +306,15 @@ $nominas = $this->nominas ?? [];
                         <div class="input-group">
                             <input type="text" id="nueva-opcion-agregar" class="form-control" placeholder="Nombre de la opción">
                             <select id="nuevo-estilo-agregar" class="form-select">
-                                <option value="success">Success <span class="badge marca-toggle text-outline-success"><?= __('deporte_padel.ejemplo') ?></span></option>
-                                <option value="secondary">Secondary <span class="badge marca-toggle text-outline-secondary"><?= __('deporte_padel.ejemplo') ?></span></option>
-                                <option value="primary">Primary <span class="badge marca-toggle text-outline-primary"><?= __('deporte_padel.ejemplo') ?></span></option>
-                                <option value="danger">Danger <span class="badge marca-toggle text-outline-danger"><?= __('deporte_padel.ejemplo') ?></span></option>
-                                <option value="warning">Warning <span class="badge marca-toggle text-outline-warning"><?= __('deporte_padel.ejemplo') ?></span></option>
-                                <option value="info">Info <span class="badge marca-toggle text-outline-info"><?= __('deporte_padel.ejemplo') ?></span></option>
-                                <option value="light">Light <span class="badge marca-toggle text-outline-light"><?= __('deporte_padel.ejemplo') ?></span></option>
-                                <option value="dark">Dark <span class="badge marca-toggle text-outline-dark"><?= __('deporte_padel.ejemplo') ?></span></option>
-                                <option value="link">Link <span class="badge marca-toggle text-outline-link"><?= __('deporte_padel.ejemplo') ?></span></option>
+                                <option value="success">Success</option>
+                                <option value="secondary">Secondary</option>
+                                <option value="primary">Primary</option>
+                                <option value="danger">Danger</option>
+                                <option value="warning">Warning</option>
+                                <option value="info">Info</option>
+                                <option value="light">Light</option>
+                                <option value="dark">Dark</option>
+                                <option value="link">Link</option>
                             </select>
                             <button type="button" class="btn btn-outline-primary" onclick="agregarOpcion('agregar')">Agregar opción</button>
                         </div>
@@ -357,15 +357,15 @@ $nominas = $this->nominas ?? [];
                         <div class="input-group">
                             <input type="text" id="nueva-opcion-editar" class="form-control" placeholder="Nombre de la opción">
                             <select id="nuevo-estilo-editar" class="form-select">
-                                <option value="success">Success <span class="badge marca-toggle text-outline-success"><?= __('deporte_padel.ejemplo') ?></span></option>
-                                <option value="secondary">Secondary <span class="badge marca-toggle text-outline-secondary"><?= __('deporte_padel.ejemplo') ?></span></option>
-                                <option value="primary">Primary <span class="badge marca-toggle text-outline-primary"><?= __('deporte_padel.ejemplo') ?></span></option>
-                                <option value="danger">Danger <span class="badge marca-toggle text-outline-danger"><?= __('deporte_padel.ejemplo') ?></span></option>
-                                <option value="warning">Warning <span class="badge marca-toggle text-outline-warning"><?= __('deporte_padel.ejemplo') ?></span></option>
-                                <option value="info">Info <span class="badge marca-toggle text-outline-info"><?= __('deporte_padel.ejemplo') ?></span></option>
-                                <option value="light">Light <span class="badge marca-toggle text-outline-light"><?= __('deporte_padel.ejemplo') ?></span></option>
-                                <option value="dark">Dark <span class="badge marca-toggle text-outline-dark"><?= __('deporte_padel.ejemplo') ?></span></option>
-                                <option value="link">Link <span class="badge marca-toggle text-outline-link"><?= __('deporte_padel.ejemplo') ?></span></option>
+                                <option value="success">Success</option>
+                                <option value="secondary">Secondary</option>
+                                <option value="primary">Primary</option>
+                                <option value="danger">Danger</option>
+                                <option value="warning">Warning</option>
+                                <option value="info">Info</option>
+                                <option value="light">Light</option>
+                                <option value="dark">Dark</option>
+                                <option value="link">Link</option>
                             </select>
                             <button type="button" class="btn btn-outline-primary" onclick="agregarOpcion('editar')">Agregar opción</button>
                         </div>
@@ -630,12 +630,21 @@ function agregarJugador(formData) {
     });
 }
 	
+window.__marcasMap = {};
+
 function escapeHtml(str) {
-    return str.replace(/'/g, "\\'").replace(/"/g, '\\"');
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
 
 function abrirEditarMarcaDesdeBoton(btn) {
-    const marcaData = JSON.parse(btn.getAttribute('data-marca'));
+    const uuid = btn.getAttribute('data-marca-uuid');
+    const marcaData = window.__marcasMap[uuid];
+    if (!marcaData) return;
     abrirEditarMarca(
         marcaData.uuid,
         marcaData.titulo,
@@ -656,6 +665,7 @@ function cargarMarcas() {
             if (!tbody || !opcionesTbody) return;
             tbody.innerHTML = '';
             opcionesTbody.innerHTML = '';
+            window.__marcasMap = {};
             const marcasList = Array.isArray(data.marcas) ? data.marcas : [];
             const marcasActivas = Array.isArray(data.marcas_activas) ? data.marcas_activas : (data.marcas_activas ? Object.values(data.marcas_activas) : []);
             marcasList.forEach(marca => {
@@ -673,18 +683,20 @@ function cargarMarcas() {
                     formulario: marca.formulario,
                     obligatorio: marca.obligatorio
                 };
+                window.__marcasMap[marca.uuid] = marcaData;
+                const uuidEsc = escapeHtml(marca.uuid);
                 tbody.innerHTML += `
                     <tr>
-                        <td>${tituloMarca}</td>
-                        <td>${opcionesLimpias.join(', ')}</td>
+                        <td>${escapeHtml(tituloMarca)}</td>
+                        <td>${opcionesLimpias.map(escapeHtml).join(', ')}</td>
                         <td>
                             <div class="form-check form-switch">
-                                <input class="form-check-input" type="checkbox" ${isActive ? 'checked' : ''} onchange="toggleMarca('${marca.uuid}')">
+                                <input class="form-check-input" type="checkbox" ${isActive ? 'checked' : ''} onchange="toggleMarca('${uuidEsc}')">
                             </div>
                         </td>
                         <td>
-                            <button class="btn btn-sm btn-primary" data-marca='${JSON.stringify(marcaData).replace(/'/g, "\\'")}' onclick="abrirEditarMarcaDesdeBoton(this)"><?= __('deporte_padel.editar') ?></button>
-                            <button class="btn btn-sm btn-danger" onclick="confirmEliminarMarca('${marca.uuid}')"><?= __('deporte_padel.eliminar') ?></button>
+                            <button class="btn btn-sm btn-primary" data-marca-uuid="${uuidEsc}" onclick="abrirEditarMarcaDesdeBoton(this)"><?= __('deporte_padel.editar') ?></button>
+                            <button class="btn btn-sm btn-danger" onclick="confirmEliminarMarca('${uuidEsc}')"><?= __('deporte_padel.eliminar') ?></button>
                         </td>
                     </tr>`;
             });
@@ -692,13 +704,14 @@ function cargarMarcas() {
                 const mObj = (typeof marca.marca === 'string') ? (function(){ try { return JSON.parse(marca.marca); } catch(e){ return {}; } })() : (marca.marca || {});
                 const isActive = marcasActivas.includes(marca.uuid) || !!marca.activo;
                 const tituloMarca = mObj.Titulo || mObj.titulo || mObj.nombre || 'Marca';
+                const uuidEsc = escapeHtml(marca.uuid);
                 if (isActive) {
                     opcionesTbody.innerHTML += `
                         <tr>
-                            <td>${tituloMarca}</td>
+                            <td>${escapeHtml(tituloMarca)}</td>
                             <td>
-                                <button class="btn btn-sm btn-warning" onclick="confirmResetMarca('${marca.uuid}')"><?= __('deporte_padel.reset') ?></button>
-                                <button class="btn btn-sm btn-success" onclick="confirmAplicarMarca('${marca.uuid}')"><?= __('deporte_padel.aplicar') ?></button>
+                                <button class="btn btn-sm btn-warning" onclick="confirmResetMarca('${uuidEsc}')"><?= __('deporte_padel.reset') ?></button>
+                                <button class="btn btn-sm btn-success" onclick="confirmAplicarMarca('${uuidEsc}')"><?= __('deporte_padel.aplicar') ?></button>
                             </td>
                         </tr>`;
                 }
@@ -759,20 +772,21 @@ function agregarOpcion(tipo) {
     const estilo = select.value;
     if (opcion) {
         const index = lista.children.length;
+        const estiloEsc = escapeHtml(estilo);
         lista.innerHTML += `
             <div class="input-group mb-2" data-index="${index}">
-                <input type="text" class="form-control" value="${opcion}" readonly>
-                <span class="input-group-text badge marca-toggle text-outline-${estilo}"><?= __('deporte_padel.ejemplo') ?></span>
+                <input type="text" class="form-control" value="${escapeHtml(opcion)}" readonly>
+                <span class="input-group-text badge marca-toggle text-outline-${estiloEsc}"><?= __('deporte_padel.ejemplo') ?></span>
                 <select class="form-select" onchange="actualizarBadge(this, '${tipo}')">
-                    <option value="success" ${estilo === 'success' ? 'selected' : ''}>Success <span class="badge marca-toggle text-outline-success"><?= __('deporte_padel.ejemplo') ?></span></option>
-                    <option value="secondary" ${estilo === 'secondary' ? 'selected' : ''}>Secondary <span class="badge marca-toggle text-outline-secondary"><?= __('deporte_padel.ejemplo') ?></span></option>
-                    <option value="primary" ${estilo === 'primary' ? 'selected' : ''}>Primary <span class="badge marca-toggle text-outline-primary"><?= __('deporte_padel.ejemplo') ?></span></option>
-                    <option value="danger" ${estilo === 'danger' ? 'selected' : ''}>Danger <span class="badge marca-toggle text-outline-danger"><?= __('deporte_padel.ejemplo') ?></span></option>
-                    <option value="warning" ${estilo === 'warning' ? 'selected' : ''}>Warning <span class="badge marca-toggle text-outline-warning"><?= __('deporte_padel.ejemplo') ?></span></option>
-                    <option value="info" ${estilo === 'info' ? 'selected' : ''}>Info <span class="badge marca-toggle text-outline-info"><?= __('deporte_padel.ejemplo') ?></span></option>
-                    <option value="light" ${estilo === 'light' ? 'selected' : ''}>Light <span class="badge marca-toggle text-outline-light"><?= __('deporte_padel.ejemplo') ?></span></option>
-                    <option value="dark" ${estilo === 'dark' ? 'selected' : ''}>Dark <span class="badge marca-toggle text-outline-dark"><?= __('deporte_padel.ejemplo') ?></span></option>
-                    <option value="link" ${estilo === 'link' ? 'selected' : ''}>Link <span class="badge marca-toggle text-outline-link"><?= __('deporte_padel.ejemplo') ?></span></option>
+                    <option value="success" ${estilo === 'success' ? 'selected' : ''}>Success</option>
+                    <option value="secondary" ${estilo === 'secondary' ? 'selected' : ''}>Secondary</option>
+                    <option value="primary" ${estilo === 'primary' ? 'selected' : ''}>Primary</option>
+                    <option value="danger" ${estilo === 'danger' ? 'selected' : ''}>Danger</option>
+                    <option value="warning" ${estilo === 'warning' ? 'selected' : ''}>Warning</option>
+                    <option value="info" ${estilo === 'info' ? 'selected' : ''}>Info</option>
+                    <option value="light" ${estilo === 'light' ? 'selected' : ''}>Light</option>
+                    <option value="dark" ${estilo === 'dark' ? 'selected' : ''}>Dark</option>
+                    <option value="link" ${estilo === 'link' ? 'selected' : ''}>Link</option>
                 </select>
                 <div class="input-group-text">
                     <input type="checkbox" class="form-check-input mt-0" name="elegido-${tipo}" value="${index}" onchange="actualizarElegido('${tipo}')">
@@ -819,20 +833,21 @@ function abrirEditarMarca(uuid, titulo, opciones, estilo, elegido, formulario, o
     form.obligatorio.checked = obligatorio;
     lista.innerHTML = '';
     opciones.forEach((opcion, index) => {
+        const est = escapeHtml(estilo[index] || 'success');
         lista.innerHTML += `
             <div class="input-group mb-2" data-index="${index}">
-                <input type="text" class="form-control" value="${opcion}" readonly>
-                <span class="input-group-text badge marca-toggle text-outline-${estilo[index]}"><?= __('deporte_padel.ejemplo') ?></span>
+                <input type="text" class="form-control" value="${escapeHtml(opcion)}" readonly>
+                <span class="input-group-text badge marca-toggle text-outline-${est}"><?= __('deporte_padel.ejemplo') ?></span>
                 <select class="form-select" onchange="actualizarBadge(this, 'editar')">
-                    <option value="success" ${estilo[index] === 'success' ? 'selected' : ''}>Success <span class="badge marca-toggle text-outline-success"><?= __('deporte_padel.ejemplo') ?></span></option>
-                    <option value="secondary" ${estilo[index] === 'secondary' ? 'selected' : ''}>Secondary <span class="badge marca-toggle text-outline-secondary"><?= __('deporte_padel.ejemplo') ?></span></option>
-                    <option value="primary" ${estilo[index] === 'primary' ? 'selected' : ''}>Primary <span class="badge marca-toggle text-outline-primary"><?= __('deporte_padel.ejemplo') ?></span></option>
-                    <option value="danger" ${estilo[index] === 'danger' ? 'selected' : ''}>Danger <span class="badge marca-toggle text-outline-danger"><?= __('deporte_padel.ejemplo') ?></span></option>
-                    <option value="warning" ${estilo[index] === 'warning' ? 'selected' : ''}>Warning <span class="badge marca-toggle text-outline-warning"><?= __('deporte_padel.ejemplo') ?></span></option>
-                    <option value="info" ${estilo[index] === 'info' ? 'selected' : ''}>Info <span class="badge marca-toggle text-outline-info"><?= __('deporte_padel.ejemplo') ?></span></option>
-                    <option value="light" ${estilo[index] === 'light' ? 'selected' : ''}>Light <span class="badge marca-toggle text-outline-light"><?= __('deporte_padel.ejemplo') ?></span></option>
-                    <option value="dark" ${estilo[index] === 'dark' ? 'selected' : ''}>Dark <span class="badge marca-toggle text-outline-dark"><?= __('deporte_padel.ejemplo') ?></span></option>
-                    <option value="link" ${estilo[index] === 'link' ? 'selected' : ''}>Link <span class="badge marca-toggle text-outline-link"><?= __('deporte_padel.ejemplo') ?></span></option>
+                    <option value="success" ${estilo[index] === 'success' ? 'selected' : ''}>Success</option>
+                    <option value="secondary" ${estilo[index] === 'secondary' ? 'selected' : ''}>Secondary</option>
+                    <option value="primary" ${estilo[index] === 'primary' ? 'selected' : ''}>Primary</option>
+                    <option value="danger" ${estilo[index] === 'danger' ? 'selected' : ''}>Danger</option>
+                    <option value="warning" ${estilo[index] === 'warning' ? 'selected' : ''}>Warning</option>
+                    <option value="info" ${estilo[index] === 'info' ? 'selected' : ''}>Info</option>
+                    <option value="light" ${estilo[index] === 'light' ? 'selected' : ''}>Light</option>
+                    <option value="dark" ${estilo[index] === 'dark' ? 'selected' : ''}>Dark</option>
+                    <option value="link" ${estilo[index] === 'link' ? 'selected' : ''}>Link</option>
                 </select>
                 <div class="input-group-text">
                     <input type="checkbox" class="form-check-input mt-0" name="elegido-editar" value="${index}" ${elegido === index ? 'checked' : ''} onchange="actualizarElegido('editar')">
@@ -933,7 +948,9 @@ document.getElementById('formEditarMarca').addEventListener('submit', function(e
         });
 });
 
+<?php if (!empty($evento['uuid'])): ?>
 document.addEventListener('DOMContentLoaded', cargarMarcas);
+<?php endif; ?>
 </script>
 
 <script>
@@ -1129,27 +1146,47 @@ $('#formRankingManual').on('submit', function (e) {
             nomina_uuid: $('#nominaUuidRanking').val(), rankingt_manual: $('#nuevoRanking').val(), _token: '<?= csrf_token() ?>'
         },
         success: function (response) {
+            if (response && response.ok === false) {
+                cerrarCargando();
+                alert(response.error || '<?= __('deporte_padel.error_actualizar_ranking') ?>');
+                return;
+            }
             $('#modalRankingManual').modal('hide');
             const $element = $(`.ranking-visual[data-nomina-uuid="${response.nomina_uuid}"]`);
-            $element.html(`<i class="ti ti-star" style="font-size: 20px; color: red;"></i> ${response.rankingt_manual}`);
+            const $btn = $(`.btn-editar-ranking-manual[data-nomina-uuid="${response.nomina_uuid}"]`);
+            if (response.rankingt_manual !== null && response.rankingt_manual !== undefined) {
+                $element.html(`<i class="ti ti-star" style="font-size: 20px; color: red;"></i> ${response.rankingt_manual}`);
+                $btn.data('ranking', response.rankingt_manual).attr('data-ranking', response.rankingt_manual);
+            } else {
+                $element.html(response.rankingt_auto_html);
+                $btn.data('ranking', '').attr('data-ranking', '');
+            }
             cerrarCargando();
         },
-        error: function () { alert('<?= __('deporte_padel.error_actualizar_ranking') ?>'); }
+        error: function (xhr) {
+            cerrarCargando();
+            alert((xhr.responseJSON && xhr.responseJSON.error) ? xhr.responseJSON.error : '<?= __('deporte_padel.error_actualizar_ranking') ?>');
+        }
     });
 });
 $('#btnRankingAuto').on('click', function () {
     $.ajax({
         url: '<?= $this->url('ligas.nominas.act_rnk', ['deporte' => $deporte ?? 'padel', 'uuid' => $evento['uuid'] ?? 'fake-uuid']) ?>', method: 'POST',
         data: {
-            nomina_uuid: $('#nominaUuidRanking').val(), rankingt_manual: null, _token: '<?= csrf_token() ?>'
+            nomina_uuid: $('#nominaUuidRanking').val(), rankingt_manual: '', _token: '<?= csrf_token() ?>'
         },
         success: function (response) {
             $('#modalRankingManual').modal('hide');
             const $element = $(`.ranking-visual[data-nomina-uuid="${response.nomina_uuid}"]`);
+            const $btn = $(`.btn-editar-ranking-manual[data-nomina-uuid="${response.nomina_uuid}"]`);
             $element.html(response.rankingt_auto_html);
+            $btn.data('ranking', '').attr('data-ranking', '');
             cerrarCargando();
         },
-        error: function () { alert('<?= __('deporte_padel.error_restaurar_ranking_auto') ?>'); }
+        error: function () {
+            cerrarCargando();
+            alert('<?= __('deporte_padel.error_restaurar_ranking_auto') ?>');
+        }
     });
 });
 $(document).on('click', '.btn-editar-nombre', function () {

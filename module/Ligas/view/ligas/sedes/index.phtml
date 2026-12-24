@@ -36,9 +36,9 @@ $paises = $this->paises;
                         <div class="mt-1 mb-3">
                             <label class="form-label"><?= __('deporte_padel.evento') ?>:</label>
                             <select name="selector_evento" class="select-example form-select select-basic" onchange="if(this.value) window.location.href=this.value">
-                                <option value=""><?= $evento ? __('deporte_padel.evento_seleccionado') . $evento['titulo'] : __('deporte_padel.seleccione_evento') ?></option>
-                                <?php foreach($eventos as $ev): ?>
-                                    <option value="<?= $this->url('ligas.ajustes.edit', ['deporte' => $deporte, 'uuid' => $ev['uuid']]) ?>" <?= $evento && $evento['id'] === $ev['id'] ? 'selected' : '' ?>><?= $ev['titulo'] ?></option>
+                                <option value=""><?= $evento ? $this->escapeHtml(__('deporte_padel.evento_seleccionado') . (trim((string) ($evento['titulo'] ?? '')) !== '' ? $evento['titulo'] : '(Sin título)')) : __('deporte_padel.seleccione_evento') ?></option>
+                                <?php foreach($eventos as $ev): $evTit = trim((string) ($ev['titulo'] ?? '')); ?>
+                                    <option value="<?= $this->url('ligas.ajustes.edit', ['deporte' => $deporte, 'uuid' => $ev['uuid']]) ?>" <?= $evento && $evento['id'] === $ev['id'] ? 'selected' : '' ?>><?= $this->escapeHtml($evTit !== '' ? $evTit : '(Sin título #' . (int) ($ev['id'] ?? 0) . ')') ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </div>

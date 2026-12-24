@@ -594,6 +594,22 @@ SQL;
         $foto = $this->fetchOne('SELECT url, mini_url FROM foto_perfil WHERE user_id = ?', [$userId]) ?: [];
         $user->foto = (object) ['url' => $foto['url'] ?? null, 'mini_url' => $foto['mini_url'] ?? null];
 
+        $whatsapps = $this->fetchWhatsappsByUserIds([$userId]);
+        $user->whatsapps = $whatsapps[$userId] ?? [];
+
+        $userRolesRows = $this->fetchAll(
+            'SELECT r.name FROM roles r INNER JOIN model_has_roles mhr ON mhr.role_id = r.id WHERE mhr.model_id = ? AND mhr.model_type = ?',
+            [$userId, 'App\\Models\\User']
+        );
+        $userRoles = array_map(static fn ($r) => (string) ($r['name'] ?? ''), $userRolesRows);
+
+        $allRoles = $this->fetchAll('SELECT id, name FROM roles ORDER BY id ASC');
+        $esDios = $this->auth && $this->auth->hasRole('dios');
+        $rolesDisponibles = array_values(array_filter(
+            $allRoles,
+            static fn ($r) => $esDios || ($r['name'] ?? '') !== 'dios'
+        ));
+
         $paises = $this->fetchAll('SELECT uuid, pais FROM paises ORDER BY pais');
 
         $viewModel = new ViewModel([
@@ -602,6 +618,8 @@ SQL;
             'tituloCL' => 'Gestión de Usuarios',
             'TITtituloCL' => 'CEO',
             'paises' => $paises,
+            'userRoles' => $userRoles,
+            'rolesDisponibles' => $rolesDisponibles,
         ]);
         $viewModel->setTerminal(true);
         $viewModel->setTemplate('admin/index/editar-modal');
@@ -644,6 +662,80 @@ SQL;
                      VALUES (?, ?, ?, ?, ?, 'es-CL', NOW(), NOW())",
                     [Uuid::uuid4()->toString(), $userId, $documento, $nacimiento, $genero]
                 );
+            }
+
+            // WhatsApp
+            $numeroRaw = $body['nuevo_whatsapp'] ?? '';
+            $numeroLimpio = preg_replace('/\D+/', '', (string) $numeroRaw);
+            if ($numeroLimpio !== '') {
+                $wa = $this->fetchOne('SELECT id FROM whatsapp WHERE numero = ? LIMIT 1', [$numeroLimpio]);
+                if (! $wa) {
+                    $this->dbWrite(
+                        'INSERT INTO whatsapp (uuid, numero, defecto, created_at, updated_at) VALUES (?, ?, 0, NOW(), NOW())',
+                        [Uuid::uuid4()->toString(), $numeroLimpio]
+                    );
+                    $wa = $this->fetchOne('SELECT id FROM whatsapp WHERE numero = ? LIMIT 1', [$numeroLimpio]);
+                }
+                if (! empty($wa['id'])) {
+                    $existsWa = $this->fetchOne(
+                        'SELECT 1 FROM user_whatsapp WHERE user_id = ? AND whatsapp_id = ?',
+                        [$userId, (int) $wa['id']]
+                    );
+                    if (! $existsWa) {
+                        $this->dbWrite(
+                            'INSERT INTO user_whatsapp (user_id, whatsapp_id, defecto, created_at, updated_at) VALUES (?, ?, 0, NOW(), NOW())',
+                            [$userId, (int) $wa['id']]
+                        );
+                    }
+                    if (! empty($body['nuevo_defecto'])) {
+                        $this->dbWrite(
+                            'UPDATE user_whatsapp SET defecto = (CASE WHEN whatsapp_id = ? THEN 1 ELSE 0 END) WHERE user_id = ?',
+                            [(int) $wa['id'], $userId]
+                        );
+                    }
+                }
+            } elseif (! empty($body['whatsapp_defecto'])) {
+                $this->dbWrite(
+                    'UPDATE user_whatsapp SET defecto = (CASE WHEN whatsapp_id = ? THEN 1 ELSE 0 END) WHERE user_id = ?',
+                    [(int) $body['whatsapp_defecto'], $userId]
+                );
+            }
+
+            // Roles (si vienen del modal de edición)
+            if (! empty($body['roles_present'])) {
+                $rolesInput = $body['roles'] ?? [];
+                if (! is_array($rolesInput)) {
+                    $rolesInput = [$rolesInput];
+                }
+                $rolesInput = array_values(array_unique(array_filter(array_map('trim', array_map('strval', $rolesInput)))));
+                $esDios = $this->auth && $this->auth->hasRole('dios');
+
+                if ($esDios) {
+                    $this->dbWrite(
+                        "DELETE FROM model_has_roles WHERE model_id = ? AND model_type = 'App\\\\Models\\\\User'",
+                        [$userId]
+                    );
+                } else {
+                    $this->dbWrite(
+                        "DELETE mhr FROM model_has_roles mhr
+                         INNER JOIN roles r ON r.id = mhr.role_id
+                         WHERE mhr.model_id = ? AND mhr.model_type = 'App\\\\Models\\\\User' AND r.name <> 'dios'",
+                        [$userId]
+                    );
+                }
+
+                foreach ($rolesInput as $roleName) {
+                    if ($roleName === 'dios' && ! $esDios) {
+                        continue;
+                    }
+                    $rRow = $this->fetchOne('SELECT id FROM roles WHERE name = ? LIMIT 1', [$roleName]);
+                    if (! empty($rRow['id'])) {
+                        $this->dbWrite(
+                            "INSERT IGNORE INTO model_has_roles (role_id, model_type, model_id) VALUES (?, 'App\\\\Models\\\\User', ?)",
+                            [(int) $rRow['id'], $userId]
+                        );
+                    }
+                }
             }
         }
 
@@ -1217,7 +1309,7 @@ SQL;
             );
             if (! $exists) {
                 $this->dbWrite(
-                    'INSERT INTO user_whatsapp (user_id, whatsapp_id, defecto, created_at) VALUES (?, ?, 0, NOW())',
+                    'INSERT INTO user_whatsapp (user_id, whatsapp_id, defecto, created_at, updated_at) VALUES (?, ?, 0, NOW(), NOW())',
                     [$userId, $wa['id']]
                 );
             }

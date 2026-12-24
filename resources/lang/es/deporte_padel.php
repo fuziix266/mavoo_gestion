@@ -8,7 +8,7 @@ return [
     'fixture_reset_total' => 'Reinicio Total',
     'fixture_reset' => 'Reinicio Parcial',
     'fixture_programar_eliminatorias' => 'Programar Eliminatorias',
-    'fixture_reiniciarReinicio Parcial',
+    'fixture_reiniciar' => 'Reinicio Parcial',
     'fixture_toggle_bloqueo' => 'Bloquear Columna',
     'fixture_iniciar_partido' => 'Iniciar Partido',
     'fixture_mover_partido' => 'Mover Partido',

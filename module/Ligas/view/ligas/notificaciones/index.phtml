@@ -59,11 +59,11 @@ $notificacionesEnviadas = $this->notificacionesEnviadas ?? [];
                             <div class="mt-1 mb-3">
 															<label class="form-label">Evento:</label>
 															<select name="selector_evento" class="select-example form-select select-basic" onchange="if(this.value) window.location.href=this.value">
-															    <option value=""><?= $evento ? 'Evento seleccionado: ' . $evento['titulo'] : 'Seleccione evento' ?></option>
-															    <?php foreach($eventos as $ev): ?>
+															    <option value=""><?= $evento ? $this->escapeHtml('Evento seleccionado: ' . (trim((string) ($evento['titulo'] ?? '')) !== '' ? $evento['titulo'] : '(Sin título)')) : 'Seleccione evento' ?></option>
+															    <?php foreach($eventos as $ev): $evTit = trim((string) ($ev['titulo'] ?? '')); ?>
 															        <option value="<?= $ev['uuid'] ? $this->url('ligas.ajustes.edit', ['deporte' => $deporte, 'uuid' => $ev['uuid']]) : $this->url('ligas.ajustes', ['deporte' => $deporte]) ?>"
 															            <?= $evento && $evento['id'] === $ev['id'] ? 'selected' : '' ?>>
-															            <?= $ev['titulo'] ?>
+															            <?= $this->escapeHtml($evTit !== '' ? $evTit : '(Sin título #' . (int) ($ev['id'] ?? 0) . ')') ?>
 															        </option>
 															    <?php endforeach; ?>
 															</select>

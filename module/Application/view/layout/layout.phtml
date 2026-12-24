@@ -446,6 +446,7 @@ $currentPath = basename(parse_url($requestUri, PHP_URL_PATH) ?? '');
     .modal { z-index: 15000 !important; }
     .modal-backdrop { z-index: 14999 !important; }
     .modal-open .modal { z-index: 15000 !important; }
+    .modal.show, .modal.show .modal-dialog, .modal.show .modal-content { opacity: 1 !important; }
 
 /* ============================================================
    MASTRO DESIGN SYSTEM — Mavoo Gestión

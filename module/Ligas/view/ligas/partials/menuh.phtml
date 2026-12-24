@@ -109,3 +109,8 @@ $items = [
     </li>
 <?php endforeach; ?>
 </ul>
+<?php if ($evUuid !== '' && $evUuid !== '1234' && empty($menuEV->sedes)): ?>
+    <div class="alert alert-warning mt-2 mb-0" role="alert">
+        No se encontró el evento solicitado (<code><?= $this->escapeHtml($evUuid) ?></code>). Selecciona un evento válido en el listado superior.
+    </div>
+<?php endif; ?>

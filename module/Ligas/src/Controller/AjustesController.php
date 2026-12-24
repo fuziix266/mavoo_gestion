@@ -186,6 +186,8 @@ class AjustesController extends AbstractActionController
             'fecha_inicio', 'inscripciones_inicio', 'inscripciones_cierre',
             'valor_inscripcion', 'bloques_grupo', 'restriccion_total', 'restriccion_diaria', 'pais_uuid',
         ];
+        $camposNumericos = ['valor_inscripcion', 'restriccion_total', 'restriccion_diaria'];
+        $camposFecha = ['fecha_inicio', 'inscripciones_inicio', 'inscripciones_cierre'];
         foreach ($camposFormulario as $campo) {
             $nuevoValor = $campo === 'descripcion_evento'
                 ? ($post['editor'] ?? ($post['descripcion_evento'] ?? null))
@@ -193,6 +195,12 @@ class AjustesController extends AbstractActionController
 
             if (is_string($nuevoValor) && trim($nuevoValor) === '' && in_array($campo, $camposNullSiVacio, true)) {
                 $nuevoValor = null;
+            }
+            if ($nuevoValor !== null && in_array($campo, $camposNumericos, true)) {
+                $nuevoValor = is_numeric($nuevoValor) ? $nuevoValor : null;
+            }
+            if ($nuevoValor !== null && in_array($campo, $camposFecha, true)) {
+                $nuevoValor = strtotime((string) $nuevoValor) !== false ? $nuevoValor : null;
             }
 
             if (in_array($campo, $camposBloqueados, true)) {

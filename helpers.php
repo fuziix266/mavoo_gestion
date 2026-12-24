@@ -372,7 +372,7 @@ if (! function_exists('mod_nomina_count_for_uuid')) {
                 return 0;
             }
             $row = $db->query(
-                'SELECT COUNT(DISTINCT mod_gestion_nomina_uuid) AS c FROM mod_gestion_nominas_detalles WHERE user_uuid = ? AND activo = 1',
+                'SELECT COUNT(*) AS c FROM mod_gestion_nominas_detalles WHERE user_uuid = ? AND activo = 1',
                 [$uuid]
             )->current();
 
@@ -380,5 +380,23 @@ if (! function_exists('mod_nomina_count_for_uuid')) {
         } catch (Throwable $e) {
             return 0;
         }
+    }
+}
+
+if (! function_exists('render_categoria_icono')) {
+    function render_categoria_icono(?string $icono): string
+    {
+        $val = trim((string) $icono);
+        if ($val === '') {
+            return '<i class="ti ti-trophy text-primary" style="font-size: 1.5rem;"></i>';
+        }
+        if (str_starts_with($val, '<')) {
+            return $val;
+        }
+        if (str_contains($val, 'medal')) {
+            return '<i class="ti ti-medal text-primary" style="font-size: 1.5rem;"></i>';
+        }
+
+        return '<i class="ti ti-trophy text-primary" style="font-size: 1.5rem;"></i>';
     }
 }

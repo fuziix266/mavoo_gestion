@@ -154,20 +154,28 @@ class CategoriasController extends AbstractActionController
         }
         $post = $this->getRequest()->getPost()->toArray();
         $ident = $this->params()->fromRoute('uuid') ?: ($this->params()->fromRoute('id') ?: ($post['categoria_id'] ?? null));
-        $limite = (int) ($post['limite'] ?? 16);
-        $aConsiderar = (int) ($post['a_considerar'] ?? 4);
+        $limite = max(0, (int) ($post['limite'] ?? 16));
+        $aConsiderar = max(2, (int) ($post['a_considerar'] ?? 4));
         if (! $ident) {
             return new JsonModel(['ok' => false, 'error' => 'UUID o ID requerido']);
         }
-        if (ctype_digit((string) $ident)) {
+
+        $whereCol = ctype_digit((string) $ident) ? 'id' : 'uuid';
+        $whereVal = ctype_digit((string) $ident) ? (int) $ident : (string) $ident;
+        $prevRow = $this->dbQuery("SELECT a_considerar FROM mod_gestion_categorias WHERE {$whereCol} = ? LIMIT 1", [$whereVal]);
+        $prevAConsiderar = isset($prevRow[0]['a_considerar']) ? (int) $prevRow[0]['a_considerar'] : $aConsiderar;
+
+        if ($aConsiderar !== $prevAConsiderar) {
             $ok = $this->dbWrite(
-                'UPDATE mod_gestion_categorias SET limite = ?, a_considerar = ?, updated_at = NOW() WHERE id = ?',
-                [$limite, $aConsiderar, (int) $ident]
+                "UPDATE mod_gestion_categorias
+                    SET limite = ?, a_considerar = ?, estructura = NULL, estructura_info = '[]', partidos = '[]', updated_at = NOW()
+                  WHERE {$whereCol} = ?",
+                [$limite, $aConsiderar, $whereVal]
             );
         } else {
             $ok = $this->dbWrite(
-                'UPDATE mod_gestion_categorias SET limite = ?, a_considerar = ?, updated_at = NOW() WHERE uuid = ?',
-                [$limite, $aConsiderar, $ident]
+                "UPDATE mod_gestion_categorias SET limite = ?, a_considerar = ?, updated_at = NOW() WHERE {$whereCol} = ?",
+                [$limite, $aConsiderar, $whereVal]
             );
         }
 
@@ -753,20 +761,79 @@ class CategoriasController extends AbstractActionController
     {
         $ident = $this->params()->fromRoute('uuid') ?: $this->params()->fromRoute('id');
         if (! $ident) {
-            return new JsonModel([]);
+            return new JsonModel(['html' => '<p class="text-muted mb-0">Categoría no especificada.</p>']);
         }
         $rows = ctype_digit((string) $ident)
-            ? $this->dbQuery('SELECT estructura, estructura_info, partidos, variables FROM mod_gestion_categorias WHERE id = ?', [(int) $ident])
-            : $this->dbQuery('SELECT estructura, estructura_info, partidos, variables FROM mod_gestion_categorias WHERE uuid = ?', [$ident]);
+            ? $this->dbQuery(
+                'SELECT c.estructura, c.estructura_info, c.partidos, c.variables, c.a_considerar, c.limite, cl.titulo, cl.subtitulo
+                   FROM mod_gestion_categorias c
+                   LEFT JOIN mod_gestion_categorias_listas cl ON cl.uuid = c.categoria
+                  WHERE c.id = ? LIMIT 1',
+                [(int) $ident]
+            )
+            : $this->dbQuery(
+                'SELECT c.estructura, c.estructura_info, c.partidos, c.variables, c.a_considerar, c.limite, cl.titulo, cl.subtitulo
+                   FROM mod_gestion_categorias c
+                   LEFT JOIN mod_gestion_categorias_listas cl ON cl.uuid = c.categoria
+                  WHERE c.uuid = ? LIMIT 1',
+                [$ident]
+            );
         if (empty($rows)) {
-            return new JsonModel([]);
+            return new JsonModel(['html' => '<p class="text-danger mb-0">Categoría no encontrada.</p>']);
+        }
+
+        $row = $rows[0];
+        $estructura = $row['estructura'] ?? null;
+        $info = json_decode((string) ($row['estructura_info'] ?? '[]'), true) ?: [];
+        $partidos = json_decode((string) ($row['partidos'] ?? '[]'), true) ?: [];
+
+        $esc = static fn ($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+        $tituloCat = trim(($row['titulo'] ?? '') . ' ' . ($row['subtitulo'] ?? ''));
+
+        if (empty($estructura) || empty($info)) {
+            $html = '<div class="alert alert-info mb-0">'
+                . '<strong>' . $esc($tituloCat ?: 'Categoría') . ':</strong> '
+                . 'Aún no se ha definido una estructura de competencia. '
+                . 'Edita la columna <strong>Estructura</strong> para generar grupos y partidos.'
+                . '</div>';
+        } else {
+            $html = '<div class="mb-3">'
+                . '<h6 class="fw-bold mb-2">' . $esc($tituloCat ?: 'Categoría') . ' — Estructura ' . $esc($estructura) . '</h6>'
+                . '<div class="row g-2 small">'
+                . '<div class="col-md-4"><span class="badge bg-light text-dark w-100 p-2">Formato: <strong>' . $esc($info['Formato'] ?? 'N/A') . '</strong></span></div>'
+                . '<div class="col-md-4"><span class="badge bg-light text-dark w-100 p-2">Participantes: <strong>' . (int) ($info['Total Participantes'] ?? ($row['a_considerar'] ?? 0)) . '</strong></span></div>'
+                . '<div class="col-md-4"><span class="badge bg-light text-dark w-100 p-2">Clasificados: <strong>' . (int) ($info['Clasificados'] ?? 0) . '</strong></span></div>'
+                . '<div class="col-md-4"><span class="badge bg-light text-dark w-100 p-2">Grupos: <strong>' . (int) ($info['Total Grupos'] ?? 0) . '</strong></span></div>'
+                . '<div class="col-md-4"><span class="badge bg-light text-dark w-100 p-2">Partidos Fase: <strong>' . (int) ($info['Partidos Fase'] ?? 0) . '</strong></span></div>'
+                . '<div class="col-md-4"><span class="badge bg-light text-dark w-100 p-2">Total Partidos: <strong>' . count($partidos) . '</strong></span></div>'
+                . '</div></div>';
+
+            if (! empty($partidos)) {
+                $html .= '<div class="table-responsive" style="max-height: 360px; overflow-y: auto;">'
+                    . '<table class="table table-sm table-bordered align-middle mb-0">'
+                    . '<thead class="table-light"><tr><th>#</th><th>Fase</th><th>Grupo / Llave</th><th>Cruce</th></tr></thead><tbody>';
+                foreach ($partidos as $i => $p) {
+                    $fase = (string) ($p['fase'] ?? '');
+                    $letra = (string) ($p['letra'] ?? '-');
+                    $pA = (string) ($p['parejaA'] ?? '');
+                    $pB = (string) ($p['parejaB'] ?? '');
+                    $html .= '<tr>'
+                        . '<td>' . ($i + 1) . '</td>'
+                        . '<td>' . $esc($fase) . '</td>'
+                        . '<td>' . $esc($letra) . '</td>'
+                        . '<td>Pareja/Ref <strong>' . $esc($pA) . '</strong> vs <strong>' . $esc($pB) . '</strong></td>'
+                        . '</tr>';
+                }
+                $html .= '</tbody></table></div>';
+            }
         }
 
         return new JsonModel([
-            'estructura' => $rows[0]['estructura'] ?? null,
-            'estructura_info' => json_decode((string) ($rows[0]['estructura_info'] ?? '[]'), true) ?: [],
-            'partidos' => json_decode((string) ($rows[0]['partidos'] ?? '[]'), true) ?: [],
-            'variables' => $rows[0]['variables'] ?? '[]',
+            'estructura' => $estructura,
+            'estructura_info' => $info,
+            'partidos' => $partidos,
+            'variables' => $row['variables'] ?? '[]',
+            'html' => $html,
         ]);
     }
 
