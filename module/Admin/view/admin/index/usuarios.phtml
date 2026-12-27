@@ -286,6 +286,25 @@ $(document).ready(function () {
             })
             .catch(function (err) { console.error('Error cargando datos del usuario:', err); });
     });
+
+    // Permitir abrir el modal de creación directamente desde ?nuevo=1&rol=<rol>
+    try {
+        var qs = new URLSearchParams(window.location.search);
+        if (qs.get('nuevo') === '1') {
+            var rolParam = (qs.get('rol') || '').trim();
+            if (rolParam) {
+                $('#formCrearUsuario input[name="roles[]"]').each(function () {
+                    if ($(this).val() === rolParam) {
+                        $(this).prop('checked', true);
+                    }
+                });
+            }
+            var modalCrearEl = document.getElementById('modalCrearUsuario');
+            if (modalCrearEl) {
+                new bootstrap.Modal(modalCrearEl).show();
+            }
+        }
+    } catch (e) {}
 });
 <?php
 $this->inlineScript()->captureEnd();

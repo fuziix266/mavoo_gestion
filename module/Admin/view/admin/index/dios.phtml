@@ -78,10 +78,25 @@ if (!function_exists('eav')) {
                 </div>
                 <div class="card-body p-0">
                     <div class="app-scroll table-responsive app-datatable-default">
-                        <button class="btn btn-primary" style="margin-top: 20px; margin-left: 15px;"
-                                data-bs-toggle="modal" data-bs-target="#modalAsignarDios">
-                            Añadir Perfil
-                        </button>
+                        <?php
+                            $rolPreseleccion = match ((string) $baseCL) {
+                                'admin.ceo.admins'   => 'admin',
+                                'admin.moderadores'  => 'moderador',
+                                'admin.dios.ceo'     => 'ceo',
+                                'admin.dios.dios'    => 'dios',
+                                default              => '',
+                            };
+                            $urlCrearNuevaCuenta = $this->url('admin.ceo.usuarios') . '?nuevo=1' . ($rolPreseleccion !== '' ? '&rol=' . urlencode($rolPreseleccion) : '');
+                        ?>
+                        <div class="d-flex flex-wrap align-items-center gap-2" style="margin-top: 20px; margin-left: 15px;">
+                            <button class="btn btn-primary"
+                                    data-bs-toggle="modal" data-bs-target="#modalAsignarDios">
+                                Añadir Perfil
+                            </button>
+                            <a href="<?= eav($urlCrearNuevaCuenta) ?>" class="btn btn-success">
+                                <i class="ti ti-user-plus me-1"></i> Crear nueva cuenta
+                            </a>
+                        </div>
 
                         <!-- Modal Asignar -->
                         <div class="modal fade" id="modalAsignarDios" tabindex="-1"
@@ -100,6 +115,12 @@ if (!function_exists('eav')) {
                                                     class="select2-ajax form-select select-basic"
                                                     data-placeholder="Buscar usuario...">
                                             </select>
+                                            <div class="mt-3 pt-2 border-top small text-muted">
+                                                ¿La persona no aparece en la base de datos?
+                                                <a href="<?= eav($urlCrearNuevaCuenta) ?>" class="fw-semibold text-success">
+                                                    Crear nueva cuenta aquí &rarr;
+                                                </a>
+                                            </div>
                                         </div>
                                         <div class="modal-footer">
                                             <button type="submit" class="btn btn-success">Asignar</button>
