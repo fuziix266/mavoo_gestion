@@ -92,6 +92,13 @@ return [
                     'defaults' => ['controller' => Controller\IndexController::class, 'action' => 'estadisticas'],
                 ],
             ],
+            'admin.tutoriales' => [
+                'type' => Literal::class,
+                'options' => [
+                    'route' => '/admin/tutoriales',
+                    'defaults' => ['controller' => Controller\IndexController::class, 'action' => 'tutoriales'],
+                ],
+            ],
             'admin.ceo.usuarios' => [
                 'type' => Literal::class,
                 'options' => [

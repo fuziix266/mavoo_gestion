@@ -1,0 +1,471 @@
+<?php
+/**
+ * tutoriales.phtml - Centro de Tutoriales paso a paso (solo visible para Administradores, CEO y Dios)
+ */
+$base = rtrim((string) $this->basePath(), '/');
+$this->headTitle('Tutoriales para Administradores');
+?>
+
+<style>
+.tut-hero {
+    background: linear-gradient(135deg, #0F172A 0%, #1E3A8A 60%, #2563EB 100%);
+    color: #fff;
+    border-radius: 16px;
+    padding: 2rem 2.25rem;
+    margin-bottom: 1.75rem;
+    box-shadow: 0 10px 30px rgba(37, 99, 235, 0.18);
+}
+.tut-hero h2 { color: #fff; font-weight: 700; margin-bottom: .5rem; }
+.tut-hero p  { color: rgba(255,255,255,.88); margin-bottom: 0; font-size: 1rem; }
+
+.tut-index-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 1rem;
+    margin-bottom: 2rem;
+}
+.tut-index-card {
+    display: flex;
+    align-items: flex-start;
+    gap: .85rem;
+    padding: 1rem 1.1rem;
+    background: #fff;
+    border: 1px solid #E2E8F0;
+    border-radius: 12px;
+    text-decoration: none;
+    color: #1E293B;
+    transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
+}
+.tut-index-card:hover {
+    transform: translateY(-2px);
+    border-color: #2563EB;
+    box-shadow: 0 8px 20px rgba(15, 23, 42, .08);
+    color: #1E293B;
+}
+.tut-index-num {
+    flex-shrink: 0;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: #EFF6FF;
+    color: #1D4ED8;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: .95rem;
+}
+.tut-section {
+    background: #fff;
+    border: 1px solid #E2E8F0;
+    border-radius: 16px;
+    padding: 1.75rem;
+    margin-bottom: 1.75rem;
+    scroll-margin-top: 120px;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, .04);
+}
+.tut-section-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    border-bottom: 1px solid #E2E8F0;
+    padding-bottom: 1rem;
+    margin-bottom: 1.25rem;
+}
+.tut-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    font-size: .78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    padding: .3rem .7rem;
+    border-radius: 999px;
+    background: #DBEAFE;
+    color: #1E40AF;
+    margin-bottom: .35rem;
+}
+.tut-steps {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 1.25rem 0;
+    counter-reset: paso;
+}
+.tut-steps > li {
+    counter-increment: paso;
+    position: relative;
+    padding: .65rem .75rem .65rem 3rem;
+    margin-bottom: .6rem;
+    background: #F8FAFC;
+    border-radius: 10px;
+    border-left: 3px solid #2563EB;
+    font-size: .96rem;
+    line-height: 1.5;
+}
+.tut-steps > li::before {
+    content: counter(paso);
+    position: absolute;
+    left: .75rem;
+    top: .65rem;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: #2563EB;
+    color: #fff;
+    font-weight: 700;
+    font-size: .82rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.tut-shot-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 1.25rem;
+    margin-top: 1rem;
+}
+.tut-figure {
+    margin: 0;
+    background: #F8FAFC;
+    border: 1px solid #CBD5E1;
+    border-radius: 12px;
+    overflow: hidden;
+}
+.tut-figure img {
+    width: 100%;
+    height: auto;
+    display: block;
+    cursor: zoom-in;
+    transition: transform .2s ease;
+}
+.tut-figure img:hover {
+    transform: scale(1.01);
+}
+.tut-figure figcaption {
+    padding: .75rem 1rem;
+    font-size: .86rem;
+    color: #334155;
+    border-top: 1px solid #E2E8F0;
+    background: #fff;
+}
+.tut-tip {
+    background: #FEF3C7;
+    border: 1px solid #F59E0B;
+    border-left: 5px solid #D97706;
+    color: #78350F;
+    border-radius: 10px;
+    padding: 1rem 1.2rem;
+    margin-bottom: 1.25rem;
+}
+.tut-tip strong { color: #92400E; }
+.tut-info {
+    background: #EFF6FF;
+    border: 1px solid #93C5FD;
+    border-left: 5px solid #2563EB;
+    color: #1E3A8A;
+    border-radius: 10px;
+    padding: .9rem 1.15rem;
+    margin-top: 1rem;
+}
+</style>
+
+<div class="container-fluid">
+    <!-- Hero -->
+    <div class="tut-hero">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div>
+                <span class="badge bg-light text-primary mb-2 px-3 py-2 fw-bold">
+                    <i class="ti ti-shield-lock me-1"></i> Solo Administradores
+                </span>
+                <h2><i class="ti ti-book-2 me-2"></i>Centro de Tutoriales — Mavoo Gestión</h2>
+                <p>Guía paso a paso con capturas reales para crear cuentas, asignar permisos y administrar torneos sin perderse.</p>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <a href="<?= $this->url('admin.ceo.usuarios') ?>?nuevo=1" class="btn btn-success fw-semibold">
+                    <i class="ti ti-user-plus me-1"></i> Crear nueva cuenta ahora
+                </a>
+                <a href="<?= $this->url('ligas.ajustes', ['deporte' => 'padel']) ?>" class="btn btn-light text-primary fw-semibold">
+                    <i class="ti ti-trophy me-1"></i> Ir a Torneos de Pádel
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Índice rápido -->
+    <div class="tut-index-grid">
+        <a href="#tut-crear-cuenta" class="tut-index-card">
+            <span class="tut-index-num">1</span>
+            <div>
+                <div class="fw-bold">Crear cuenta nueva</div>
+                <small class="text-muted">Presidente, Admin, Moderador o Jugador</small>
+            </div>
+        </a>
+        <a href="#tut-editar-roles" class="tut-index-card">
+            <span class="tut-index-num">2</span>
+            <div>
+                <div class="fw-bold">Editar usuario y roles</div>
+                <small class="text-muted">Cambiar permisos, clave o WhatsApp</small>
+            </div>
+        </a>
+        <a href="#tut-crear-torneo" class="tut-index-card">
+            <span class="tut-index-num">3</span>
+            <div>
+                <div class="fw-bold">Crear y configurar torneo</div>
+                <small class="text-muted">Ajustes, Sedes y Categorías</small>
+            </div>
+        </a>
+        <a href="#tut-nominas" class="tut-index-card">
+            <span class="tut-index-num">4</span>
+            <div>
+                <div class="fw-bold">Nóminas y jugador faltante</div>
+                <small class="text-muted">Buscar por nombre/RUT y registrar nuevo</small>
+            </div>
+        </a>
+        <a href="#tut-fixture" class="tut-index-card">
+            <span class="tut-index-num">5</span>
+            <div>
+                <div class="fw-bold">Fixture, resultados y Ranking</div>
+                <small class="text-muted">Grupos, canchas, WO y puntaje</small>
+            </div>
+        </a>
+    </div>
+
+    <!-- ================================================================
+         TUTORIAL 1: CREAR CUENTA NUEVA (PRESIDENTE / ADMIN / MODERADOR)
+         ================================================================ -->
+    <section id="tut-crear-cuenta" class="tut-section">
+        <div class="tut-section-header">
+            <div>
+                <span class="tut-badge"><i class="ti ti-user-plus"></i> Tutorial 1</span>
+                <h4 class="mb-0">Cómo crear una cuenta nueva (ej: Presidente, Administrador o Moderador)</h4>
+            </div>
+            <a href="<?= $this->url('admin.ceo.usuarios') ?>?nuevo=1" class="btn btn-success btn-sm">
+                <i class="ti ti-external-link me-1"></i> Abrir formulario de nueva cuenta
+            </a>
+        </div>
+
+        <div class="tut-tip">
+            <i class="ti ti-alert-triangle me-1"></i>
+            <strong>¡Importante! Error común:</strong> Si entras al menú <strong>Dios → DIOS's</strong> o <strong>CEO → Administradores</strong> y presionas <em>"Añadir Perfil"</em>, esa lista <strong>solo busca personas que YA tienen cuenta</strong> en la base de datos. Si la persona es nueva (por ejemplo, el Presidente), primero debes <strong>crear su cuenta nueva</strong> siguiendo los pasos de abajo.
+        </div>
+
+        <ol class="tut-steps">
+            <li>En la barra de menú superior, haz clic en <strong>Administrador</strong> y luego en <strong>Usuarios Registrados</strong> (también puedes entrar por <strong>CEO → Usuarios</strong>).</li>
+            <li>Arriba a la derecha del cuadro, haz clic en el botón verde <strong>+ Crear nueva cuenta</strong>. <em>(Si entraste a Administradores, Moderadores, CEO's o DIOS's, también verás ese mismo botón verde <strong>+ Crear nueva cuenta</strong> arriba a la izquierda).</em></li>
+            <li>Completa los datos obligatorios: <strong>Nombre completo</strong>, <strong>Correo electrónico</strong> y <strong>Contraseña</strong> (si la dejas en blanco, el sistema asigna <code>temporal1234</code>). Opcionalmente agrega País, RUT/Documento y WhatsApp.</li>
+            <li>En la sección <strong>Roles a asignar</strong>, marca las casillas de los permisos que tendrá la persona (ver tabla abajo) y haz clic en <strong>Guardar / Crear cuenta</strong>.</li>
+            <li>¡Listo! La persona ya puede iniciar sesión en <code>gestion.mavoo.fit/login</code> con el correo y contraseña que creaste.</li>
+        </ol>
+
+        <div class="table-responsive mb-3">
+            <table class="table table-bordered table-sm align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th style="width: 22%;">Rol</th>
+                        <th>Qué puede hacer la persona</th>
+                        <th style="width: 28%;">¿Cuándo marcarlo?</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><span class="badge bg-primary">admin</span> / <span class="badge bg-dark">ceo</span></td>
+                        <td>Accede al panel de administración, usuarios, estadísticas y permisos.</td>
+                        <td>Presidente, directivos y administradores generales.</td>
+                    </tr>
+                    <tr>
+                        <td><span class="badge bg-info text-dark">admin_padel</span> / <span class="badge bg-info text-dark">moderador_padel</span></td>
+                        <td>Crea y edita torneos de Pádel (Ajustes, Sedes, Categorías, Nóminas, Fixture, Ranking).</td>
+                        <td>Cualquier persona que gestione torneos de Pádel.</td>
+                    </tr>
+                    <tr>
+                        <td><span class="badge bg-secondary">jugador</span></td>
+                        <td>Solo ve su perfil de jugador y sus torneos inscritos (sin acceso a paneles de administración).</td>
+                        <td>Deportistas que solo juegan.</td>
+                    </tr>
+                    <tr>
+                        <td><span class="badge bg-danger">dios</span></td>
+                        <td>Acceso técnico total al sistema (solo visible y asignable por otro usuario <code>dios</code>).</td>
+                        <td>Solo soporte técnico / dueños del sistema.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="tut-shot-grid">
+            <figure class="tut-figure">
+                <img src="<?= $base ?>/assets/img/tutoriales/01_menu_crear_cuenta.png" alt="Menú Administrador y botón Crear nueva cuenta" class="tut-zoomable">
+                <figcaption><strong>Paso 1 y 2:</strong> Menú <em>Administrador → Usuarios Registrados</em> y botón <strong>+ Crear nueva cuenta</strong> (resaltado en rojo).</figcaption>
+            </figure>
+            <figure class="tut-figure">
+                <img src="<?= $base ?>/assets/img/tutoriales/02_modal_crear_cuenta.png" alt="Formulario Crear nueva cuenta" class="tut-zoomable">
+                <figcaption><strong>Paso 3 y 4:</strong> Completa nombre, correo, contraseña y marca los roles (ej. <code>admin</code>, <code>admin_padel</code>, <code>moderador_padel</code>).</figcaption>
+            </figure>
+            <figure class="tut-figure">
+                <img src="<?= $base ?>/assets/img/tutoriales/03_administradores_crear_cuenta.png" alt="Botón Crear nueva cuenta en Administradores" class="tut-zoomable">
+                <figcaption><strong>Atajo directo:</strong> Desde <em>Administradores</em>, <em>Moderadores</em>, <em>CEO's</em> o <em>DIOS's</em> también tienes el botón verde <strong>Crear nueva cuenta</strong>.</figcaption>
+            </figure>
+        </div>
+    </section>
+
+    <!-- ================================================================
+         TUTORIAL 2: EDITAR USUARIO EXISTENTE Y ASIGNAR ROLES
+         ================================================================ -->
+    <section id="tut-editar-roles" class="tut-section">
+        <div class="tut-section-header">
+            <div>
+                <span class="tut-badge"><i class="ti ti-user-edit"></i> Tutorial 2</span>
+                <h4 class="mb-0">Cómo editar un usuario existente o cambiarle sus roles / WhatsApp</h4>
+            </div>
+            <a href="<?= $this->url('admin.ceo.usuarios') ?>" class="btn btn-outline-primary btn-sm">
+                <i class="ti ti-search me-1"></i> Ir a Usuarios Registrados
+            </a>
+        </div>
+
+        <ol class="tut-steps">
+            <li>Entra a <strong>Administrador → Usuarios Registrados</strong>.</li>
+            <li>En el buscador <strong>Seleccionar Usuario</strong>, escribe el nombre, apellido (en cualquier orden), correo o <strong>RUT</strong> de la persona.</li>
+            <li>Al seleccionarlo aparecerán sus datos en pantalla. Haz clic en el botón azul <strong>Editar</strong> al final de la ficha.</li>
+            <li>En el modal de edición puedes corregir su nombre, correo, RUT, agregar un nuevo número de <strong>WhatsApp</strong> y marcar o desmarcar sus <strong>Roles asignados</strong>.</li>
+            <li>Presiona <strong>Guardar cambios</strong>.</li>
+        </ol>
+
+        <div class="tut-info">
+            <i class="ti ti-info-circle me-1"></i>
+            <strong>¿Olvidó su contraseña un jugador importado del Excel?</strong> Todos los jugadores importados desde el Excel FEPACHI tienen la contraseña temporal <code>temporal1234</code> y correo con formato <code>primernombre.primerapellido@mavoo.fit</code>.
+        </div>
+    </section>
+
+    <!-- ================================================================
+         TUTORIAL 3: CREAR Y CONFIGURAR UN TORNEO
+         ================================================================ -->
+    <section id="tut-crear-torneo" class="tut-section">
+        <div class="tut-section-header">
+            <div>
+                <span class="tut-badge"><i class="ti ti-trophy"></i> Tutorial 3</span>
+                <h4 class="mb-0">Cómo crear y configurar un Torneo (Ajustes → Sedes → Categorías)</h4>
+            </div>
+            <a href="<?= $this->url('ligas.ajustes', ['deporte' => 'padel']) ?>" class="btn btn-outline-primary btn-sm">
+                <i class="ti ti-external-link me-1"></i> Ir a Gestión de Torneos
+            </a>
+        </div>
+
+        <ol class="tut-steps">
+            <li>En el menú superior haz clic en <strong>Padel → Gestión de Torneos</strong>. Para crear un torneo nuevo, llena los campos de <strong>Ajustes</strong> (nombre del evento, modalidad Dobles/Singles, fechas, dirección, valor) y presiona <strong>Guardar</strong>.</li>
+            <li>Una vez creado, usa la barra de <strong>8 pestañas</strong> en orden de izquierda a derecha: <strong>Ajustes → Sedes → Categorías → Nóminas → Fixture → Ranking → Notificaciones → Logs</strong>.</li>
+            <li>En <strong>Sedes</strong>, selecciona los días del torneo, agrega el club/sede, indica cuántas canchas tiene y los bloques horarios. El sistema calculará los <em>Bloques creados</em>.</li>
+            <li>En <strong>Categorías</strong>, primero revisa la tabla inferior <em>Categorías disponibles</em> (si te falta una categoría del deporte, agrégala ahí con <strong>Agregar categoría</strong>). Luego, en la tabla superior, haz clic en <strong>Agregar categoría</strong> para sumarla al torneo, definir su límite, cantidad <em>A considerar</em> y elegir su <strong>Estructura</strong> (grupos + playoffs).</li>
+        </ol>
+
+        <div class="tut-shot-grid">
+            <figure class="tut-figure">
+                <img src="<?= $base ?>/assets/img/tutoriales/04_torneo_ajustes.png" alt="Pantalla Ajustes y pestañas del torneo" class="tut-zoomable">
+                <figcaption><strong>Ajustes y barra de navegación:</strong> Desde aquí eliges el torneo activo y te mueves por las 8 pestañas.</figcaption>
+            </figure>
+            <figure class="tut-figure">
+                <img src="<?= $base ?>/assets/img/tutoriales/05_torneo_categorias.png" alt="Pantalla Categorías del torneo" class="tut-zoomable">
+                <figcaption><strong>Categorías:</strong> Arriba las categorías del torneo (con inscritos, límite, estructura y reglas); abajo las categorías habilitadas para elegir.</figcaption>
+            </figure>
+        </div>
+    </section>
+
+    <!-- ================================================================
+         TUTORIAL 4: NÓMINAS Y REGISTRAR JUGADOR FALTANTE
+         ================================================================ -->
+    <section id="tut-nominas" class="tut-section">
+        <div class="tut-section-header">
+            <div>
+                <span class="tut-badge"><i class="ti ti-users"></i> Tutorial 4</span>
+                <h4 class="mb-0">Cómo cargar Nóminas y registrar a un jugador que NO aparece en la base</h4>
+            </div>
+            <a href="<?= $this->url('ligas.nominas', ['deporte' => 'padel']) ?>" class="btn btn-outline-primary btn-sm">
+                <i class="ti ti-external-link me-1"></i> Ir a Nóminas
+            </a>
+        </div>
+
+        <ol class="tut-steps">
+            <li>Entra a la pestaña <strong>Nóminas</strong> de tu torneo.</li>
+            <li>Para inscribir una pareja, presiona <strong>+ Inscribir Jugador</strong> en la categoría correspondiente. En los buscadores <em>Usuario 1</em> y <em>Usuario 2</em> puedes buscar por <strong>nombre, apellido (en cualquier orden), correo o RUT</strong> (sin puntos ni guión también sirve).</li>
+            <li><strong>¿Qué pasa si un jugador NO aparece al buscarlo?</strong> En vez de llenar con <em>"Por Confirmar"</em>, haz clic en el botón azul <strong>Registrar Jugador</strong> que está arriba de las categorías.</li>
+            <li>Completa el formulario (Nombre, País, RUT/Documento, Teléfono, Correo, Fecha de nacimiento y Género) y presiona <strong>Confirmar</strong>. El jugador se crea al instante en la base de datos y ya puedes inscribirlo en su pareja.</li>
+            <li>Si necesitas cambiar una pareja ya inscrita (por ejemplo, reemplazar un <em>"Por Confirmar"</em> por el jugador real), usa el botón de editar pareja en la fila correspondiente.</li>
+        </ol>
+
+        <div class="tut-shot-grid">
+            <figure class="tut-figure">
+                <img src="<?= $base ?>/assets/img/tutoriales/06_nominas_registrar_jugador.png" alt="Botón Registrar Jugador en Nóminas" class="tut-zoomable">
+                <figcaption><strong>Botón arriba a la izquierda:</strong> Presiona <strong>Registrar Jugador</strong> (resaltado en rojo) cuando alguien no aparezca en el buscador.</figcaption>
+            </figure>
+            <figure class="tut-figure">
+                <img src="<?= $base ?>/assets/img/tutoriales/07_modal_registrar_jugador.png" alt="Modal Registrar nuevo jugador" class="tut-zoomable">
+                <figcaption><strong>Formulario rápido de jugador:</strong> Crea la cuenta del jugador directamente sin salir de Nóminas.</figcaption>
+            </figure>
+        </div>
+    </section>
+
+    <!-- ================================================================
+         TUTORIAL 5: FIXTURE, RESULTADOS Y RANKING
+         ================================================================ -->
+    <section id="tut-fixture" class="tut-section">
+        <div class="tut-section-header">
+            <div>
+                <span class="tut-badge"><i class="ti ti-calendar-event"></i> Tutorial 5</span>
+                <h4 class="mb-0">Cómo armar el Fixture, registrar resultados (y WO) y ver el Ranking</h4>
+            </div>
+            <a href="<?= $this->url('ligas.fixture', ['deporte' => 'padel']) ?>" class="btn btn-outline-primary btn-sm">
+                <i class="ti ti-external-link me-1"></i> Ir a Fixture
+            </a>
+        </div>
+
+        <ol class="tut-steps">
+            <li>Con las categorías y nóminas listas, entra a la pestaña <strong>Fixture</strong>.</li>
+            <li>Usa <strong>Programar Grupos</strong> para ubicar automáticamente los partidos en las canchas y horarios disponibles de tus sedes.</li>
+            <li>Para jugar un partido, haz clic sobre el duelo, presiona <strong>Iniciar Partido</strong> y luego <strong>Registrar Resultado</strong>.</li>
+            <li>Ingresa el marcador por sets (ej. <code>6-4</code>, <code>6-3</code>), o si corresponde marca los botones <strong>WO</strong> o <strong>Descalificar</strong> para la pareja correspondiente y guarda.</li>
+            <li>Una vez cerrados los resultados, pasa a la pestaña <strong>Ranking</strong> para revisar posiciones, puntos y tabla general.</li>
+        </ol>
+
+        <div class="tut-shot-grid">
+            <figure class="tut-figure">
+                <img src="<?= $base ?>/assets/img/tutoriales/08_torneo_fixture.png" alt="Pantalla Fixture del torneo" class="tut-zoomable">
+                <figcaption><strong>Fixture:</strong> Vista de categorías, programación de grupos/eliminatorias y grilla de canchas por día.</figcaption>
+            </figure>
+        </div>
+    </section>
+</div>
+
+<!-- Lightbox simple para ampliar capturas -->
+<div class="modal fade" id="tutLightboxModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header py-2">
+                <h6 class="modal-title" id="tutLightboxCaption">Captura</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body p-2 text-center bg-dark">
+                <img id="tutLightboxImg" src="" alt="Captura ampliada" style="max-width: 100%; max-height: 82vh; border-radius: 6px;">
+            </div>
+        </div>
+    </div>
+</div>
+
+<?php $this->inlineScript()->captureStart(); ?>
+document.addEventListener('DOMContentLoaded', function () {
+    var modalEl = document.getElementById('tutLightboxModal');
+    var imgEl = document.getElementById('tutLightboxImg');
+    var capEl = document.getElementById('tutLightboxCaption');
+    if (!modalEl || !imgEl) return;
+
+    document.querySelectorAll('.tut-zoomable').forEach(function (img) {
+        img.addEventListener('click', function () {
+            imgEl.src = img.src;
+            var fig = img.closest('figure');
+            var cap = fig ? fig.querySelector('figcaption') : null;
+            capEl.textContent = cap ? cap.textContent : (img.alt || 'Captura');
+            new bootstrap.Modal(modalEl).show();
+        });
+    });
+});
+<?php $this->inlineScript()->captureEnd(); ?>

@@ -246,6 +246,17 @@ SQL;
         return $out;
     }
 
+    public function tutorialesAction()
+    {
+        $viewModel = new ViewModel([
+            'tituloCL' => 'Centro de Tutoriales para Administradores',
+            'TITtituloCL' => 'Administrador',
+        ]);
+        $viewModel->setTemplate('admin/index/tutoriales');
+
+        return $viewModel;
+    }
+
     public function usuariosAction()
     {
         $paises = $this->fetchAll('SELECT uuid, pais FROM paises ORDER BY pais ASC');
