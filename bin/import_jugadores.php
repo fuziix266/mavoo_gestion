@@ -110,6 +110,58 @@ function normalizeDni(string $dni): string
     return $clean;
 }
 
+function isDummyDni(string $dniNorm): bool
+{
+    if ($dniNorm === '' || strlen($dniNorm) < 6) {
+        return true;
+    }
+    // Dígito repetido (11111111, 1111111111, 66666666, 77777777, 88888888, 00000000, etc.)
+    if (preg_match('/^(\d)\1{5,}$/', $dniNorm)) {
+        return true;
+    }
+    return in_array($dniNorm, ['12345678', '123456789', '12345678K', '98765432', '987654321'], true);
+}
+
+function normalizeNameForCompare(string $name): string
+{
+    $s = mb_strtolower(cleanSpaces($name), 'UTF-8');
+    $map = [
+        'á' => 'a', 'à' => 'a', 'ä' => 'a', 'â' => 'a', 'ã' => 'a',
+        'é' => 'e', 'è' => 'e', 'ë' => 'e', 'ê' => 'e',
+        'í' => 'i', 'ì' => 'i', 'ï' => 'i', 'î' => 'i',
+        'ó' => 'o', 'ò' => 'o', 'ö' => 'o', 'ô' => 'o', 'õ' => 'o',
+        'ú' => 'u', 'ù' => 'u', 'ü' => 'u', 'û' => 'u',
+        'ñ' => 'n', 'ç' => 'c',
+    ];
+    $s = strtr($s, $map);
+    $s = preg_replace('/[^a-z0-9\s]/', ' ', $s) ?? $s;
+    return trim(preg_replace('/\s+/', ' ', $s) ?? $s);
+}
+
+function namesLookLikeSamePerson(string $nameA, string $nameB): bool
+{
+    $a = normalizeNameForCompare($nameA);
+    $b = normalizeNameForCompare($nameB);
+    if ($a === '' || $b === '') {
+        return false;
+    }
+    if ($a === $b) {
+        return true;
+    }
+    $tokA = explode(' ', $a);
+    $tokB = explode(' ', $b);
+    // Si comparten al menos 1 palabra significativa (primer nombre o apellido >= 3 letras)
+    $shared = array_intersect(
+        array_filter($tokA, static fn (string $t): bool => strlen($t) >= 3),
+        array_filter($tokB, static fn (string $t): bool => strlen($t) >= 3)
+    );
+    if (! empty($shared)) {
+        return true;
+    }
+    similar_text($a, $b, $pct);
+    return $pct >= 60.0;
+}
+
 function slugToken(string $str): string
 {
     $str = mb_strtolower($str, 'UTF-8');
@@ -290,16 +342,35 @@ foreach ($rawRows as $r) {
         continue;
     }
 
-    $dedupKey = $r['dni_norm'] !== '' ? ('DNI:' . $r['dni_norm']) : ('UID:' . $uid);
+    $candidateFull = trim(titleCase($r['nombre']) . ' ' . titleCase($r['apellido']));
+    $candidateNorm = normalizeNameForCompare($candidateFull);
+    // Omitir placeholders de sistema que no representan jugadores reales
+    if ($candidateNorm === 'bye bye') {
+        $skippedRows[] = $r;
+        continue;
+    }
+
+    $dniIsValid = $r['dni_norm'] !== '' && ! isDummyDni($r['dni_norm']);
+    if ($dniIsValid) {
+        $dniKey = 'DNI:' . $r['dni_norm'];
+        if (! isset($players[$dniKey]) || namesLookLikeSamePerson($players[$dniKey]['full_name'], $candidateFull)) {
+            $dedupKey = $dniKey;
+        } else {
+            // Dos personas distintas con el mismo RUT digitado por error en el Excel: no fusionarlas
+            $dedupKey = 'UID:' . ($uid !== '' ? $uid : md5($candidateNorm . '|' . $r['row_num']));
+        }
+    } else {
+        $dedupKey = 'UID:' . ($uid !== '' ? $uid : md5($candidateNorm . '|' . $r['row_num']));
+    }
 
     if (! isset($players[$dedupKey])) {
         $players[$dedupKey] = [
             'dedup_key'     => $dedupKey,
             'nombre'        => titleCase($r['nombre']),
             'apellido'      => titleCase($r['apellido']),
-            'full_name'     => trim(titleCase($r['nombre']) . ' ' . titleCase($r['apellido'])),
-            'dni_raw'       => $r['dni_raw'],
-            'dni_norm'      => $r['dni_norm'],
+            'full_name'     => $candidateFull,
+            'dni_raw'       => $dniIsValid ? $r['dni_raw'] : '',
+            'dni_norm'      => $dniIsValid ? $r['dni_norm'] : '',
             'external_uids' => [],
             'categorias'    => [],
             'memberships'   => [],
@@ -350,17 +421,25 @@ $jugadorRoleId = (int) $roleRow['id'];
 $paisRow = $pdo->query("SELECT uuid FROM paises WHERE pais LIKE '%Chile%' LIMIT 1")->fetch();
 $chileUuid = $paisRow ? (string) $paisRow['uuid'] : null;
 
-// Emails existentes en users
+// Emails y nombres existentes en users
 $usedEmails = [];
-foreach ($pdo->query("SELECT id, email FROM users") as $u) {
-    $usedEmails[mb_strtolower((string) $u['email'], 'UTF-8')] = (int) $u['id'];
+$existingUserNames = [];
+$existingByNormName = [];
+foreach ($pdo->query("SELECT id, name, email FROM users") as $u) {
+    $uidRow = (int) $u['id'];
+    $usedEmails[mb_strtolower((string) $u['email'], 'UTF-8')] = $uidRow;
+    $existingUserNames[$uidRow] = (string) $u['name'];
+    $normN = normalizeNameForCompare((string) $u['name']);
+    if ($normN !== '' && ! isset($existingByNormName[$normN])) {
+        $existingByNormName[$normN] = $uidRow;
+    }
 }
 
-// DNIs existentes en users_detalle
+// DNIs existentes en users_detalle (solo DNIs válidos, no dummy)
 $existingByDni = [];
 foreach ($pdo->query("SELECT user_id, documento FROM users_detalle WHERE documento IS NOT NULL AND documento != ''") as $d) {
     $norm = normalizeDni((string) $d['documento']);
-    if ($norm !== '') {
+    if ($norm !== '' && ! isDummyDni($norm)) {
         $existingByDni[$norm] = (int) $d['user_id'];
     }
 }
@@ -489,16 +568,29 @@ try {
     $fakeIdCounter = 100000;
 
     foreach ($players as $p) {
-        // Buscar si el usuario ya existe (por external_uid previo o por DNI normalizado)
+        // Buscar si el usuario ya existe (por external_uid previo o por DNI normalizado),
+        // verificando que realmente corresponda a la misma persona (evita reutilizar fusiones previas por DNI dummy).
         $userId = null;
         foreach (array_keys($p['external_uids']) as $extUid) {
             if (isset($existingByExtUid[$extUid])) {
-                $userId = $existingByExtUid[$extUid];
-                break;
+                $candId = $existingByExtUid[$extUid];
+                $candName = $existingUserNames[$candId] ?? '';
+                if ($candName !== '' && namesLookLikeSamePerson($candName, $p['full_name'])) {
+                    $userId = $candId;
+                    break;
+                }
             }
         }
-        if ($userId === null && $p['dni_norm'] !== '' && isset($existingByDni[$p['dni_norm']])) {
-            $userId = $existingByDni[$p['dni_norm']];
+        if ($userId === null && $p['dni_norm'] !== '' && ! isDummyDni($p['dni_norm']) && isset($existingByDni[$p['dni_norm']])) {
+            $candId = $existingByDni[$p['dni_norm']];
+            $candName = $existingUserNames[$candId] ?? '';
+            if ($candName !== '' && namesLookLikeSamePerson($candName, $p['full_name'])) {
+                $userId = $candId;
+            }
+        }
+        // Evitar duplicar "Por Confirmar" si ya existe en BD
+        if ($userId === null && normalizeNameForCompare($p['full_name']) === 'por confirmar' && isset($existingByNormName['por confirmar'])) {
+            $userId = $existingByNormName['por confirmar'];
         }
 
         $catsArray = array_keys($p['categorias']);
@@ -523,7 +615,8 @@ try {
             }
 
             $usedEmails[$email] = $userId;
-            if ($p['dni_norm'] !== '') {
+            $existingUserNames[$userId] = $p['full_name'];
+            if ($p['dni_norm'] !== '' && ! isDummyDni($p['dni_norm'])) {
                 $existingByDni[$p['dni_norm']] = $userId;
             }
             $stats['users_created']++;

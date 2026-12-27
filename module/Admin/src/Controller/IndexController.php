@@ -548,28 +548,53 @@ SQL;
     {
         $term = trim((string) $this->params()->fromQuery('q', ''));
         $page = max(1, (int) $this->params()->fromQuery('page', 1));
-        $perPage = 20;
-
+        $perPage = 30;
         $offset = ($page - 1) * $perPage;
+
+        $tokens = preg_split('/\s+/u', $term, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $tokenClauses = [];
+        $params = [];
+        foreach ($tokens as $tok) {
+            $like = '%' . mb_strtolower($tok, 'UTF-8') . '%';
+            $docClean = preg_replace('/[^0-9kK]/', '', $tok) ?? '';
+            if ($docClean !== '' && strlen($docClean) >= 4) {
+                $tokenClauses[] = "(LOWER(u.name) LIKE ? OR LOWER(u.email) LIKE ? OR REPLACE(REPLACE(LOWER(COALESCE(ud.documento, '')), '.', ''), '-', '') LIKE ?)";
+                $params[] = $like;
+                $params[] = $like;
+                $params[] = '%' . strtolower($docClean) . '%';
+            } else {
+                $tokenClauses[] = "(LOWER(u.name) LIKE ? OR LOWER(u.email) LIKE ? OR LOWER(COALESCE(ud.documento, '')) LIKE ?)";
+                $params[] = $like;
+                $params[] = $like;
+                $params[] = $like;
+            }
+        }
+        $extraWhere = ! empty($tokenClauses) ? (' AND ' . implode(' AND ', $tokenClauses)) : '';
+
         $rows = $this->fetchAll(
-            "SELECT id, name, email
-               FROM users
-              WHERE name NOT IN ('ceo','dios')
-                AND id NOT IN (
-                    SELECT u.id FROM users u
-                    INNER JOIN model_has_roles mhr ON mhr.model_id = u.id
+            "SELECT u.id, u.name, u.email, ud.documento
+               FROM users u
+               LEFT JOIN users_detalle ud ON ud.user_id = u.id
+              WHERE u.name NOT IN ('ceo','dios')
+                AND u.id NOT IN (
+                    SELECT u2.id FROM users u2
+                    INNER JOIN model_has_roles mhr ON mhr.model_id = u2.id
                     INNER JOIN roles r ON r.id = mhr.role_id
                     WHERE mhr.model_type = 'App\\\\Models\\\\User'
                       AND r.name IN ('ceo','dios')
                 )
-                AND (LOWER(name) LIKE ? OR LOWER(email) LIKE ?)
-              ORDER BY name
+                {$extraWhere}
+              ORDER BY u.name
               LIMIT {$perPage} OFFSET {$offset}",
-            ['%'.strtolower($term).'%', '%'.strtolower($term).'%']
+            $params
         );
 
         $results = array_map(
-            fn ($u) => ['id' => (int) $u['id'], 'text' => $u['name'].' ('.$u['email'].')'],
+            static function ($u) {
+                $doc = trim((string) ($u['documento'] ?? ''));
+                $extra = $u['email'] . ($doc !== '' ? ' · ' . $doc : '');
+                return ['id' => (int) $u['id'], 'text' => $u['name'] . ' (' . $extra . ')'];
+            },
             $rows
         );
 

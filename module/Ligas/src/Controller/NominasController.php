@@ -660,26 +660,55 @@ class NominasController extends AbstractActionController
     {
         $q = trim((string) $this->params()->fromQuery('q', ''));
         $page = max(1, (int) $this->params()->fromQuery('page', 1));
-        $perPage = 20;
+        $perPage = 30;
         $offset = ($page - 1) * $perPage;
 
-        $like = '%' . mb_strtolower($q, 'UTF-8') . '%';
+        $tokens = preg_split('/\s+/u', $q, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $whereParts = [];
+        $params = [];
+
+        foreach ($tokens as $tok) {
+            $like = '%' . mb_strtolower($tok, 'UTF-8') . '%';
+            $docClean = preg_replace('/[^0-9kK]/', '', $tok) ?? '';
+            if ($docClean !== '' && strlen($docClean) >= 4) {
+                $whereParts[] = "(LOWER(u.name) LIKE ? OR LOWER(u.email) LIKE ? OR REPLACE(REPLACE(LOWER(COALESCE(ud.documento, '')), '.', ''), '-', '') LIKE ?)";
+                $params[] = $like;
+                $params[] = $like;
+                $params[] = '%' . strtolower($docClean) . '%';
+            } else {
+                $whereParts[] = "(LOWER(u.name) LIKE ? OR LOWER(u.email) LIKE ? OR LOWER(COALESCE(ud.documento, '')) LIKE ?)";
+                $params[] = $like;
+                $params[] = $like;
+                $params[] = $like;
+            }
+        }
+
+        $whereSql = ! empty($whereParts) ? ('WHERE ' . implode(' AND ', $whereParts)) : '';
         $rows = $this->dbQuery(
-            "SELECT uuid, name, email
-               FROM users
-              WHERE LOWER(name) LIKE ? OR LOWER(email) LIKE ?
-              ORDER BY name ASC
+            "SELECT u.uuid, u.name, u.email, ud.documento
+               FROM users u
+               LEFT JOIN users_detalle ud ON ud.user_id = u.id
+               {$whereSql}
+              ORDER BY u.name ASC
               LIMIT {$perPage} OFFSET {$offset}",
-            [$like, $like]
+            $params
         );
 
-        $results = array_map(fn ($r) => [
-            'id' => $r['uuid'],
-            'text' => $r['name'] . ' (' . $r['email'] . ')',
-            'uuid' => $r['uuid'],
-            'name' => $r['name'],
-            'email' => $r['email'],
-        ], $rows);
+        $results = array_map(static function ($r) {
+            $doc = trim((string) ($r['documento'] ?? ''));
+            $extra = $r['email'];
+            if ($doc !== '') {
+                $extra .= ' · ' . $doc;
+            }
+            return [
+                'id' => $r['uuid'],
+                'text' => $r['name'] . ' (' . $extra . ')',
+                'uuid' => $r['uuid'],
+                'name' => $r['name'],
+                'email' => $r['email'],
+                'documento' => $doc,
+            ];
+        }, $rows);
 
         $more = count($rows) === $perPage;
 
