@@ -40,6 +40,13 @@ $basePathTrim = rtrim((string)$this->basePath(), '/');
                     </div>
 
                     <div class="col-md-6 mb-3">
+                        <label>Nueva contraseña <small class="text-muted">(opcional)</small></label>
+                        <input type="text" name="new_password" class="form-control" minlength="6" autocomplete="new-password"
+                               placeholder="Dejar vacío para mantener la actual">
+                        <div class="form-text text-muted">Si se completa (mín. 6 caracteres), reemplaza la contraseña del usuario.</div>
+                    </div>
+
+                    <div class="col-md-6 mb-3">
                         <label>País</label>
                         <select name="pais_uuid" class="form-select">
                             <option value="">Seleccionar País</option>

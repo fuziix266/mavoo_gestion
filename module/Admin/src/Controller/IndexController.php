@@ -682,6 +682,14 @@ SQL;
                 [$name, $email, $paisUuid, $userId]
             );
 
+            $newPassword = (string) ($body['new_password'] ?? '');
+            if (strlen($newPassword) >= 6) {
+                $this->dbWrite(
+                    'UPDATE users SET password = ?, updated_at = NOW() WHERE id = ?',
+                    [password_hash($newPassword, PASSWORD_BCRYPT), $userId]
+                );
+            }
+
             $documento = trim((string) ($body['documento'] ?? ''));
             $nacimiento = isset($body['nacimiento']) && trim((string) $body['nacimiento']) !== '' ? trim((string) $body['nacimiento']) : null;
             $genero = isset($body['genero']) && in_array($body['genero'], ['hombre', 'mujer'], true) ? $body['genero'] : null;
