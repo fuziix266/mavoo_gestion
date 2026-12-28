@@ -1,0 +1,588 @@
+<?php
+/** @var array|null $evento */
+$evento = $this->evento ?? null;
+$ajuste = $this->ajuste ?? [];
+$ventana = $this->ventana ?? ['estado' => 'sin_fechas', 'mensaje' => ''];
+$categorias = $this->categorias ?? [];
+$restricciones = $this->restricciones ?? [];
+$marcas = $this->marcas ?? [];
+$paises = $this->paises ?? [];
+$errores = $this->errores ?? [];
+$old = $this->old ?? [];
+$token = (string) ($this->token ?? '');
+
+$tituloEvento = trim((string) ($ajuste['nombre_evento'] ?? ($evento['titulo'] ?? 'Torneo Mavoo')));
+$modalidadEvento = strtolower(trim((string) ($ajuste['modalidad'] ?? 'dobles')));
+$esSingles = in_array($modalidadEvento, ['singles', 'individual'], true);
+$valorInsc = $ajuste['valor_inscripcion'] ?? null;
+$valorNum = is_numeric($valorInsc) ? (float) $valorInsc : 0.0;
+$restrTotal = (int) ($ajuste['restriccion_total'] ?? 0);
+$restrDiaria = (int) ($ajuste['restriccion_diaria'] ?? 0);
+
+$chileUuid = '';
+foreach ($paises as $p) {
+    if (strtolower((string) ($p['sigla'] ?? '')) === 'cl') {
+        $chileUuid = (string) $p['uuid'];
+        break;
+    }
+}
+
+$restrPorFecha = [];
+foreach ($restricciones as $r) {
+    $ts = strtotime((string) ($r['hora_inicio'] ?? ''));
+    if ($ts === false) {
+        continue;
+    }
+    $dia = date('Y-m-d', $ts);
+    $restrPorFecha[$dia][] = [
+        'id' => (int) $r['id'],
+        'hora' => date('H:i', $ts),
+        'fecha_label' => date('d/m/Y', $ts),
+    ];
+}
+$oldRestr = array_map('intval', (array) ($old['restricciones'] ?? []));
+$actionUrl = $this->url('ligas.registro.inscribir', ['token' => $token]);
+?>
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><?= $evento ? $this->escapeHtml('Inscripción - ' . $tituloEvento) : 'Enlace de inscripción no disponible - Mavoo' ?></title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            background: linear-gradient(135deg, #0165ef 0%, #004bb8 45%, #002875 100%);
+            min-height: 100vh;
+            color: #1f2937;
+            padding: 24px 14px 48px;
+        }
+        .reg-container { max-width: 900px; margin: 0 auto; }
+        .reg-card {
+            background: #fff;
+            border-radius: 20px;
+            box-shadow: 0 20px 50px rgba(0, 20, 70, 0.25);
+            overflow: hidden;
+            margin-bottom: 22px;
+        }
+        .reg-header {
+            padding: 32px 28px;
+            text-align: center;
+            border-top: 5px solid #ceff00;
+        }
+        .reg-badge {
+            display: inline-block;
+            background: #eef4ff;
+            color: #0165ef;
+            font-weight: 700;
+            font-size: 0.8rem;
+            padding: 6px 14px;
+            border-radius: 999px;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            margin-bottom: 12px;
+        }
+        .reg-title {
+            font-size: 2rem;
+            font-weight: 800;
+            color: #0f172a;
+            margin-bottom: 10px;
+        }
+        .reg-desc {
+            color: #475569;
+            line-height: 1.6;
+            max-width: 680px;
+            margin: 0 auto 16px;
+            font-size: 0.98rem;
+        }
+        .reg-meta {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 16px;
+            margin-top: 16px;
+            font-size: 0.92rem;
+            color: #004bb8;
+            font-weight: 600;
+        }
+        .reg-meta a { color: inherit; text-decoration: none; }
+        .reg-meta a:hover { text-decoration: underline; }
+        .reg-price-pill {
+            display: inline-block;
+            background: #ecfdf5;
+            color: #065f46;
+            border: 1px solid #a7f3d0;
+            padding: 6px 14px;
+            border-radius: 10px;
+            font-weight: 700;
+            margin-top: 12px;
+        }
+        .countdown-box {
+            background: rgba(255, 255, 255, 0.96);
+            border-radius: 16px;
+            padding: 18px 22px;
+            text-align: center;
+            margin-bottom: 22px;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.15);
+        }
+        .countdown-grid {
+            display: flex;
+            justify-content: center;
+            gap: 18px;
+            flex-wrap: wrap;
+            margin-top: 10px;
+        }
+        .cd-item {
+            background: #f1f5f9;
+            border-radius: 12px;
+            padding: 10px 16px;
+            min-width: 72px;
+        }
+        .cd-num { display: block; font-size: 1.6rem; font-weight: 800; color: #0165ef; }
+        .cd-lbl { font-size: 0.75rem; color: #64748b; text-transform: uppercase; }
+        .reg-body { padding: 28px; }
+        .section-box {
+            border: 1px solid #e2e8f0;
+            border-radius: 14px;
+            padding: 20px;
+            margin-bottom: 22px;
+            background: #f8fafc;
+        }
+        .section-title {
+            font-size: 1.15rem;
+            font-weight: 700;
+            color: #0f172a;
+            margin-bottom: 14px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .form-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 14px;
+        }
+        .field label {
+            display: block;
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: #334155;
+            margin-bottom: 5px;
+        }
+        .field input, .field select {
+            width: 100%;
+            padding: 10px 12px;
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            font-size: 0.95rem;
+            background: #fff;
+        }
+        .field input:focus, .field select:focus {
+            outline: none;
+            border-color: #0165ef;
+            box-shadow: 0 0 0 3px rgba(1, 101, 239, 0.14);
+        }
+        .cat-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+            gap: 12px;
+        }
+        .cat-card {
+            border: 2px solid #cbd5e1;
+            border-radius: 12px;
+            padding: 14px;
+            background: #fff;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .cat-card:hover:not(.disabled) { border-color: #0165ef; transform: translateY(-1px); }
+        .cat-card.selected {
+            border-color: #0165ef;
+            background: #eff6ff;
+            box-shadow: 0 6px 16px rgba(1, 101, 239, 0.16);
+        }
+        .cat-card.disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+            background: #f1f5f9;
+        }
+        .cat-name { font-weight: 700; color: #0f172a; margin-bottom: 4px; }
+        .cat-cap { font-size: 0.82rem; color: #004bb8; font-weight: 600; }
+        .cat-card.disabled .cat-cap { color: #dc2626; }
+        .slots-wrap { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+        .slot-btn {
+            border: 1px solid #cbd5e1;
+            background: #fff;
+            color: #1e293b;
+            border-radius: 8px;
+            padding: 7px 12px;
+            font-size: 0.88rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .slot-btn.selected {
+            background: #0165ef;
+            color: #fff;
+            border-color: #0165ef;
+        }
+        .alert-err {
+            background: #fef2f2;
+            border: 1px solid #fecaca;
+            color: #991b1b;
+            border-radius: 12px;
+            padding: 14px 18px;
+            margin-bottom: 18px;
+        }
+        .alert-err ul { margin-left: 18px; margin-top: 6px; }
+        .status-banner {
+            text-align: center;
+            padding: 36px 22px;
+        }
+        .status-banner h3 { font-size: 1.4rem; margin-bottom: 10px; color: #0f172a; }
+        .status-banner p { color: #475569; }
+        .submit-btn {
+            width: 100%;
+            padding: 15px;
+            border: none;
+            border-radius: 12px;
+            background: linear-gradient(135deg, #0165ef 0%, #004bb8 100%);
+            color: #fff;
+            font-size: 1.05rem;
+            font-weight: 700;
+            cursor: pointer;
+            box-shadow: 0 10px 24px rgba(1, 101, 239, 0.25);
+        }
+        .submit-btn:hover { opacity: 0.96; }
+        .submit-btn:disabled { opacity: 0.65; cursor: not-allowed; }
+        .date-group { margin-bottom: 14px; }
+        .date-title { font-size: 0.9rem; font-weight: 700; color: #334155; }
+        @media (max-width: 720px) {
+            .form-grid { grid-template-columns: 1fr; }
+            .reg-title { font-size: 1.55rem; }
+            .reg-body, .reg-header { padding: 20px 16px; }
+        }
+    </style>
+</head>
+<body>
+<div class="reg-container">
+    <?php if (! $evento): ?>
+        <div class="reg-card">
+            <div class="status-banner">
+                <div class="reg-badge">Mavoo Gestión</div>
+                <h3>Enlace de inscripción no encontrado</h3>
+                <p>Verifica con la organización que el enlace copiado esté completo y vigente.</p>
+            </div>
+        </div>
+    <?php else: ?>
+        <div class="reg-card">
+            <div class="reg-header">
+                <div class="reg-badge"><?= $this->escapeHtml(ucfirst((string) ($evento['deporte'] ?? 'padel'))) ?> · Inscripción Oficial</div>
+                <h1 class="reg-title"><?= $this->escapeHtml($tituloEvento) ?></h1>
+                <?php if (! empty($ajuste['descripcion_evento'])): ?>
+                    <div class="reg-desc"><?= strip_tags((string) $ajuste['descripcion_evento'], '<p><br><strong><em><ul><ol><li><b><i>') ?></div>
+                <?php endif; ?>
+                <?php if ($valorNum > 0): ?>
+                    <div class="reg-price-pill">Valor inscripción: $<?= number_format($valorNum, 0, ',', '.') ?></div>
+                <?php endif; ?>
+                <div class="reg-meta">
+                    <?php if (! empty($ajuste['fecha_inicio'])): ?>
+                        <span>Inicio torneo: <?= $this->escapeHtml(date('d/m/Y', strtotime((string) $ajuste['fecha_inicio']))) ?></span>
+                    <?php endif; ?>
+                    <?php if (! empty($ajuste['direccion'])): ?>
+                        <span><?= $this->escapeHtml((string) $ajuste['direccion']) ?></span>
+                    <?php endif; ?>
+                    <?php if (! empty($ajuste['correo_notificaciones'])): ?>
+                        <a href="mailto:<?= $this->escapeHtmlAttr((string) $ajuste['correo_notificaciones']) ?>"><?= $this->escapeHtml((string) $ajuste['correo_notificaciones']) ?></a>
+                    <?php endif; ?>
+                    <?php if (! empty($ajuste['telefono'])): ?>
+                        <a href="tel:<?= $this->escapeHtmlAttr((string) $ajuste['telefono']) ?>"><?= $this->escapeHtml((string) $ajuste['telefono']) ?></a>
+                    <?php endif; ?>
+                    <?php if (! empty($ajuste['pagina_web'])): ?>
+                        <a href="<?= $this->escapeHtmlAttr((string) $ajuste['pagina_web']) ?>" target="_blank" rel="noopener"><?= $this->escapeHtml((string) $ajuste['pagina_web']) ?></a>
+                    <?php endif; ?>
+                </div>
+            </div>
+        </div>
+
+        <?php if (! empty($ventana['cierre_iso']) && $ventana['estado'] === 'abierto'): ?>
+            <div class="countdown-box" id="countdownBox" data-target="<?= $this->escapeHtmlAttr((string) $ventana['cierre_iso']) ?>">
+                <div style="font-weight:700; color:#0f172a;">Tiempo restante para cierre de inscripciones</div>
+                <div style="font-size:0.88rem; color:#475569;"><?= $this->escapeHtml($ventana['mensaje']) ?></div>
+                <div class="countdown-grid">
+                    <div class="cd-item"><span class="cd-num" id="cdDays">00</span><span class="cd-lbl">Días</span></div>
+                    <div class="cd-item"><span class="cd-num" id="cdHours">00</span><span class="cd-lbl">Horas</span></div>
+                    <div class="cd-item"><span class="cd-num" id="cdMins">00</span><span class="cd-lbl">Min</span></div>
+                    <div class="cd-item"><span class="cd-num" id="cdSecs">00</span><span class="cd-lbl">Seg</span></div>
+                </div>
+            </div>
+        <?php endif; ?>
+
+        <div class="reg-card">
+            <?php if ($ventana['estado'] !== 'abierto'): ?>
+                <div class="status-banner">
+                    <h3>
+                        <?php if ($ventana['estado'] === 'pendiente'): ?>
+                            Inscripciones próximas a abrir
+                        <?php elseif ($ventana['estado'] === 'cerrado'): ?>
+                            Inscripciones cerradas
+                        <?php else: ?>
+                            Formulario en preparación
+                        <?php endif; ?>
+                    </h3>
+                    <p><?= $this->escapeHtml($ventana['mensaje']) ?></p>
+                </div>
+            <?php elseif (empty($categorias)): ?>
+                <div class="status-banner">
+                    <h3>Sin categorías habilitadas todavía</h3>
+                    <p>La organización aún no ha publicado las categorías para este torneo. Vuelve a intentar más tarde.</p>
+                </div>
+            <?php else: ?>
+                <div class="reg-body">
+                    <?php if (! empty($errores)): ?>
+                        <div class="alert-err" role="alert">
+                            <strong>Por favor revisa los siguientes puntos:</strong>
+                            <ul>
+                                <?php foreach ($errores as $err): ?>
+                                    <li><?= $this->escapeHtml((string) $err) ?></li>
+                                <?php endforeach; ?>
+                            </ul>
+                        </div>
+                    <?php endif; ?>
+
+                    <form method="POST" action="<?= $this->escapeHtmlAttr($actionUrl) ?>" id="publicRegistrationForm">
+                        <?php for ($idx = 1; $idx <= ($esSingles ? 1 : 2); $idx++):
+                            $paisSel = (string) ($old['pais' . $idx] ?? $chileUuid);
+                            $modSel = (string) ($old['modalidad' . $idx] ?? '');
+                        ?>
+                            <div class="section-box">
+                                <div class="section-title">Jugador <?= $idx ?></div>
+                                <div class="form-grid">
+                                    <div class="field">
+                                        <label for="nombre<?= $idx ?>">Nombre Completo *</label>
+                                        <input type="text" id="nombre<?= $idx ?>" name="nombre<?= $idx ?>" required value="<?= $this->escapeHtmlAttr((string) ($old['nombre' . $idx] ?? '')) ?>">
+                                    </div>
+                                    <div class="field">
+                                        <label for="modalidad<?= $idx ?>">Modalidad *</label>
+                                        <select id="modalidad<?= $idx ?>" name="modalidad<?= $idx ?>" required>
+                                            <option value="">Seleccione modalidad</option>
+                                            <option value="hombre" <?= $modSel === 'hombre' ? 'selected' : '' ?>>Varones</option>
+                                            <option value="mujer" <?= $modSel === 'mujer' ? 'selected' : '' ?>>Damas</option>
+                                        </select>
+                                    </div>
+                                    <div class="field">
+                                        <label for="pais<?= $idx ?>">País *</label>
+                                        <select id="pais<?= $idx ?>" name="pais<?= $idx ?>" required>
+                                            <option value="">Seleccione país</option>
+                                            <?php foreach ($paises as $p): ?>
+                                                <option value="<?= $this->escapeHtmlAttr((string) $p['uuid']) ?>" <?= $paisSel === (string) $p['uuid'] ? 'selected' : '' ?>>
+                                                    <?= $this->escapeHtml((string) $p['pais']) ?>
+                                                </option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
+                                    <div class="field">
+                                        <label for="documento<?= $idx ?>">RUT / DNI / Pasaporte *</label>
+                                        <input type="text" id="documento<?= $idx ?>" name="documento<?= $idx ?>" required placeholder="Ej: 12.345.678-9" value="<?= $this->escapeHtmlAttr((string) ($old['documento' . $idx] ?? '')) ?>">
+                                    </div>
+                                    <div class="field">
+                                        <label for="correo<?= $idx ?>">Correo Electrónico *</label>
+                                        <input type="email" id="correo<?= $idx ?>" name="correo<?= $idx ?>" required value="<?= $this->escapeHtmlAttr((string) ($old['correo' . $idx] ?? '')) ?>">
+                                    </div>
+                                    <div class="field">
+                                        <label for="telefono<?= $idx ?>">Teléfono / WhatsApp</label>
+                                        <input type="tel" id="telefono<?= $idx ?>" name="telefono<?= $idx ?>" placeholder="Ej: 56912345678" value="<?= $this->escapeHtmlAttr((string) ($old['telefono' . $idx] ?? '')) ?>">
+                                    </div>
+                                </div>
+
+                                <?php if (! empty($marcas)): ?>
+                                    <div style="margin-top:14px;" class="form-grid">
+                                        <?php foreach ($marcas as $mRow):
+                                            $mData = $mRow['marca_data'] ?? [];
+                                            $mUuid = (string) $mRow['uuid'];
+                                            $mOpciones = (array) ($mData['opciones'] ?? []);
+                                            $mTitulo = (string) ($mData['Titulo'] ?? 'Opción');
+                                            $mOblig = ! empty($mRow['obligatorio']) || ! empty($mData['obligatorio']);
+                                            $mOldVal = $old['marcas' . $idx][$mUuid] ?? ($mData['elegido'] ?? '');
+                                        ?>
+                                            <div class="field">
+                                                <label for="marca_<?= $idx ?>_<?= $this->escapeHtmlAttr($mUuid) ?>">
+                                                    <?= $this->escapeHtml($mTitulo) ?><?= $mOblig ? ' *' : '' ?>
+                                                </label>
+                                                <select name="marcas<?= $idx ?>[<?= $this->escapeHtmlAttr($mUuid) ?>]" id="marca_<?= $idx ?>_<?= $this->escapeHtmlAttr($mUuid) ?>" <?= $mOblig ? 'required' : '' ?>>
+                                                    <option value="">Seleccione opción</option>
+                                                    <?php foreach ($mOpciones as $opIdx => $opText): ?>
+                                                        <option value="<?= (int) $opIdx ?>" <?= (string) $opIdx === (string) $mOldVal ? 'selected' : '' ?>>
+                                                            <?= $this->escapeHtml((string) $opText) ?>
+                                                        </option>
+                                                    <?php endforeach; ?>
+                                                </select>
+                                            </div>
+                                        <?php endforeach; ?>
+                                    </div>
+                                <?php endif; ?>
+                            </div>
+                        <?php endfor; ?>
+
+                        <div class="section-box">
+                            <div class="section-title">Selecciona Categoría *</div>
+                            <input type="hidden" name="categoria" id="categoriaInput" value="<?= $this->escapeHtmlAttr((string) ($old['categoria'] ?? '')) ?>" required>
+                            <div class="cat-grid" id="categoryGrid">
+                                <?php foreach ($categorias as $cat):
+                                    $catUuid = (string) $cat['uuid'];
+                                    $catTit = trim(((string) ($cat['titulo'] ?? '')) . ' ' . ((string) ($cat['subtitulo'] ?? ''))) ?: 'Categoría';
+                                    $limite = (int) ($cat['limite'] ?? 0);
+                                    $insc = (int) ($cat['inscritos'] ?? 0);
+                                    $cupos = $limite > 0 ? max(0, $limite - $insc) : null;
+                                    $sinCupos = ($cupos !== null && $cupos <= 0);
+                                    $selected = ((string) ($old['categoria'] ?? '')) === $catUuid && ! $sinCupos;
+                                ?>
+                                    <div class="cat-card <?= $sinCupos ? 'disabled' : '' ?> <?= $selected ? 'selected' : '' ?>"
+                                         data-uuid="<?= $this->escapeHtmlAttr($catUuid) ?>"
+                                         data-disabled="<?= $sinCupos ? '1' : '0' ?>">
+                                        <div class="cat-name"><?= $this->escapeHtml($catTit) ?></div>
+                                        <div class="cat-cap">
+                                            <?php if ($sinCupos): ?>
+                                                Sin cupos disponibles
+                                            <?php elseif ($cupos !== null): ?>
+                                                <?= $cupos ?> cupos disponibles
+                                            <?php else: ?>
+                                                Cupos disponibles
+                                            <?php endif; ?>
+                                        </div>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+
+                        <?php if ($restrTotal > 0 && ! empty($restrPorFecha)): ?>
+                            <div class="section-box">
+                                <div class="section-title">Restricciones horarias (opcional)</div>
+                                <p style="font-size:0.88rem; color:#475569; margin-bottom:12px;">
+                                    Marca los bloques horarios en los que NO puedes jugar. Máximo <?= $restrTotal ?> en total<?= $restrDiaria > 0 ? " y {$restrDiaria} por día" : '' ?>.
+                                </p>
+                                <div id="restrHiddenContainer"></div>
+                                <?php foreach ($restrPorFecha as $dia => $bloques): ?>
+                                    <div class="date-group">
+                                        <div class="date-title"><?= $this->escapeHtml($bloques[0]['fecha_label']) ?></div>
+                                        <div class="slots-wrap">
+                                            <?php foreach ($bloques as $bl):
+                                                $selR = in_array($bl['id'], $oldRestr, true);
+                                            ?>
+                                                <button type="button"
+                                                        class="slot-btn <?= $selR ? 'selected' : '' ?>"
+                                                        data-id="<?= (int) $bl['id'] ?>"
+                                                        data-dia="<?= $this->escapeHtmlAttr($dia) ?>">
+                                                    <?= $this->escapeHtml($bl['hora']) ?>
+                                                </button>
+                                            <?php endforeach; ?>
+                                        </div>
+                                    </div>
+                                <?php endforeach; ?>
+                                <div id="restrErrorMsg" style="color:#dc2626; font-size:0.85rem; margin-top:8px; display:none;"></div>
+                            </div>
+                        <?php endif; ?>
+
+                        <button type="submit" class="submit-btn" id="btnSubmitRegistro">Confirmar Inscripción</button>
+                    </form>
+                </div>
+            <?php endif; ?>
+        </div>
+    <?php endif; ?>
+</div>
+
+<script>
+(function () {
+    const cdBox = document.getElementById('countdownBox');
+    if (cdBox) {
+        const targetTs = new Date(cdBox.getAttribute('data-target')).getTime();
+        const tick = function () {
+            const diff = Math.max(0, Math.floor((targetTs - Date.now()) / 1000));
+            const d = Math.floor(diff / 86400);
+            const h = Math.floor((diff % 86400) / 3600);
+            const m = Math.floor((diff % 3600) / 60);
+            const s = diff % 60;
+            document.getElementById('cdDays').textContent = String(d).padStart(2, '0');
+            document.getElementById('cdHours').textContent = String(h).padStart(2, '0');
+            document.getElementById('cdMins').textContent = String(m).padStart(2, '0');
+            document.getElementById('cdSecs').textContent = String(s).padStart(2, '0');
+        };
+        if (!isNaN(targetTs)) {
+            tick();
+            setInterval(tick, 1000);
+        }
+    }
+
+    const catInput = document.getElementById('categoriaInput');
+    document.querySelectorAll('.cat-card').forEach(function (card) {
+        card.addEventListener('click', function () {
+            if (card.getAttribute('data-disabled') === '1') return;
+            document.querySelectorAll('.cat-card').forEach(c => c.classList.remove('selected'));
+            card.classList.add('selected');
+            if (catInput) catInput.value = card.getAttribute('data-uuid') || '';
+        });
+    });
+
+    const maxTotal = <?= (int) $restrTotal ?>;
+    const maxDiaria = <?= (int) $restrDiaria ?>;
+    const restrError = document.getElementById('restrErrorMsg');
+    document.querySelectorAll('.slot-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            if (restrError) { restrError.style.display = 'none'; restrError.textContent = ''; }
+            if (btn.classList.contains('selected')) {
+                btn.classList.remove('selected');
+                return;
+            }
+            const selectedAll = document.querySelectorAll('.slot-btn.selected');
+            if (maxTotal > 0 && selectedAll.length >= maxTotal) {
+                if (restrError) {
+                    restrError.textContent = 'Máximo ' + maxTotal + ' restricciones en total.';
+                    restrError.style.display = 'block';
+                }
+                return;
+            }
+            const dia = btn.getAttribute('data-dia');
+            if (maxDiaria > 0) {
+                const countDia = Array.from(selectedAll).filter(b => b.getAttribute('data-dia') === dia).length;
+                if (countDia >= maxDiaria) {
+                    if (restrError) {
+                        restrError.textContent = 'Máximo ' + maxDiaria + ' restricciones por día.';
+                        restrError.style.display = 'block';
+                    }
+                    return;
+                }
+            }
+            btn.classList.add('selected');
+        });
+    });
+
+    const form = document.getElementById('publicRegistrationForm');
+    if (form) {
+        form.addEventListener('submit', function (e) {
+            if (catInput && !catInput.value) {
+                e.preventDefault();
+                alert('Por favor selecciona una categoría antes de enviar.');
+                return;
+            }
+            const hiddenWrap = document.getElementById('restrHiddenContainer');
+            if (hiddenWrap) {
+                hiddenWrap.innerHTML = '';
+                document.querySelectorAll('.slot-btn.selected').forEach(function (btn) {
+                    const inp = document.createElement('input');
+                    inp.type = 'hidden';
+                    inp.name = 'restricciones[]';
+                    inp.value = btn.getAttribute('data-id') || '';
+                    hiddenWrap.appendChild(inp);
+                });
+            }
+            const submitBtn = document.getElementById('btnSubmitRegistro');
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'Enviando inscripción...';
+            }
+        });
+    }
+})();
+</script>
+</body>
+</html>

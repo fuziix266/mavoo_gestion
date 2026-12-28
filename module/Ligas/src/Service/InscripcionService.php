@@ -1,0 +1,278 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Ligas\Service;
+
+/**
+ * InscripcionService
+ *
+ * Centraliza la generación de tokens públicos de inscripción (compatibles con
+ * la tabla `auto_token`), el cálculo del estado de la ventana de inscripción y
+ * la normalización/validación de documentos de identidad para el formulario
+ * público de registro.
+ */
+class InscripcionService
+{
+    private const TOKEN_ALPHABET = [
+        'x', '9', 'M', '-', 'K', '2', 'q', 'B', 'u', '_', 'P', '5', 'w', 'J', '1', 't',
+        'Y', '0', 'g', 'R', '8', 'n', 'C', 'i', 'X', '4', 'L', 'b', 'v', 'A', 'e', 'F',
+        '6', 'h', 'N', '3', 'S', 'd', 'p', 'T', 'y', 'r', 'U', 'f', 'z', 'W', 'G', 'Q',
+        'I', 'c', 'O', 'j', 'D', 'l', 'V', 'E', 'H', 'a', 'k', 'Z', '7', 'm', 's', '8',
+    ];
+
+    /**
+     * Genera un token único para `mod_eventos.inscripcion` replicando la
+     * secuencia de `auto_token` ('registro') y verificando que no colisione
+     * con ningún evento existente.
+     */
+    public static function generarTokenUnico(\PDO $pdo, string $seccion = 'registro'): string
+    {
+        $seccion = trim($seccion) !== '' ? trim($seccion) : 'defecto';
+
+        $ultimo = null;
+        $hasAutoToken = false;
+        try {
+            $stmtCheck = $pdo->query("SHOW TABLES LIKE 'auto_token'");
+            $hasAutoToken = (bool) $stmtCheck->fetch(\PDO::FETCH_NUM);
+            if ($hasAutoToken) {
+                $stmtLast = $pdo->prepare('SELECT token FROM auto_token WHERE tipo = ? ORDER BY id DESC LIMIT 1');
+                $stmtLast->execute([$seccion]);
+                $val = $stmtLast->fetchColumn();
+                if (is_string($val) && $val !== '') {
+                    $ultimo = $val;
+                } else {
+                    $ultimo = 'xs9sM';
+                    $stmtIns = $pdo->prepare(
+                        'INSERT INTO auto_token (tipo, token, fecha, created_at, updated_at)
+                         VALUES (?, ?, NOW(), NOW(), NOW())'
+                    );
+                    $stmtIns->execute([$seccion, $ultimo]);
+                }
+            }
+        } catch (\Throwable $e) {
+            $hasAutoToken = false;
+        }
+
+        if ($ultimo === null) {
+            $ultimo = 'xs9sM';
+        }
+
+        $candidato = $ultimo;
+        for ($intento = 0; $intento < 25; $intento++) {
+            $candidato = self::avanzarToken($candidato);
+            $stmtDup = $pdo->prepare('SELECT 1 FROM mod_eventos WHERE inscripcion = ? LIMIT 1');
+            $stmtDup->execute([$candidato]);
+            if (! $stmtDup->fetchColumn()) {
+                if ($hasAutoToken) {
+                    try {
+                        $stmtUpd = $pdo->prepare(
+                            'UPDATE auto_token SET token = ?, fecha = NOW(), updated_at = NOW() WHERE tipo = ?'
+                        );
+                        $stmtUpd->execute([$candidato, $seccion]);
+                    } catch (\Throwable $e) {
+                        // Continuar: la unicidad contra mod_eventos ya fue verificada
+                    }
+                }
+
+                return $candidato;
+            }
+        }
+
+        // Fallback criptográfico garantizado si hubiese alta contención
+        do {
+            $fallback = substr(strtr(base64_encode(random_bytes(6)), '+/', '-_'), 0, 8);
+            $stmtDup = $pdo->prepare('SELECT 1 FROM mod_eventos WHERE inscripcion = ? LIMIT 1');
+            $stmtDup->execute([$fallback]);
+        } while ($stmtDup->fetchColumn());
+
+        return $fallback;
+    }
+
+    private static function avanzarToken(string $ultimo): string
+    {
+        $clave = self::TOKEN_ALPHABET;
+        $num = str_split($ultimo);
+        $m = count($num) - 1;
+        $incrementa = 'si';
+        $id = '';
+
+        for ($i = 0; isset($num[$m]); $i++) {
+            $m = count($num) - 1 - (2 * $i);
+            if (! isset($num[$m])) {
+                continue;
+            }
+            if ($incrementa === 'si') {
+                $pos = array_search($num[$m], $clave, true);
+                $pos = $pos === false ? 0 : $pos + 1;
+                if ($pos > 63) {
+                    $id = $clave[random_int(0, 63)] . $clave[0] . $id;
+                } else {
+                    $incrementa = 'no';
+                    $id = $clave[random_int(0, 63)] . $clave[$pos] . $id;
+                }
+            } else {
+                $id = $clave[random_int(0, 63)] . $num[$m] . $id;
+            }
+        }
+
+        if ($incrementa === 'si') {
+            return $clave[0] . $id;
+        }
+
+        $trimmed = substr($id, 1);
+
+        return $trimmed !== '' ? $trimmed : $clave[random_int(0, 63)] . substr(bin2hex(random_bytes(3)), 0, 5);
+    }
+
+    /**
+     * Evalúa el estado de apertura de inscripciones según `inscripciones_inicio` y `inscripciones_cierre`.
+     *
+     * @return array{estado:string, inicio:?string, cierre:?string, inicio_iso:?string, cierre_iso:?string, mensaje:string}
+     */
+    public static function estadoVentanaInscripcion(?array $ajuste): array
+    {
+        $rawInicio = trim((string) ($ajuste['inscripciones_inicio'] ?? ''));
+        $rawCierre = trim((string) ($ajuste['inscripciones_cierre'] ?? ''));
+
+        if ($rawInicio === '' || $rawCierre === '') {
+            return [
+                'estado' => 'sin_fechas',
+                'inicio' => null,
+                'cierre' => null,
+                'inicio_iso' => null,
+                'cierre_iso' => null,
+                'mensaje' => 'Las fechas de inscripción aún no han sido configuradas por la organización.',
+            ];
+        }
+
+        $tsInicio = strtotime($rawInicio);
+        $tsCierre = strtotime($rawCierre);
+        if ($tsInicio === false || $tsCierre === false) {
+            return [
+                'estado' => 'sin_fechas',
+                'inicio' => null,
+                'cierre' => null,
+                'inicio_iso' => null,
+                'cierre_iso' => null,
+                'mensaje' => 'Las fechas de inscripción no tienen un formato válido.',
+            ];
+        }
+
+        $tz = new \DateTimeZone('America/Santiago');
+        $dtInicio = (new \DateTimeImmutable('@' . $tsInicio))->setTimezone($tz);
+        $dtCierre = (new \DateTimeImmutable('@' . $tsCierre))->setTimezone($tz);
+        $now = time();
+
+        if ($now < $tsInicio) {
+            return [
+                'estado' => 'pendiente',
+                'inicio' => date('Y-m-d H:i:s', $tsInicio),
+                'cierre' => date('Y-m-d H:i:s', $tsCierre),
+                'inicio_iso' => $dtInicio->format(\DateTimeInterface::ATOM),
+                'cierre_iso' => $dtCierre->format(\DateTimeInterface::ATOM),
+                'mensaje' => 'Las inscripciones abrirán el ' . $dtInicio->format('d/m/Y H:i') . '.',
+            ];
+        }
+
+        if ($now > $tsCierre) {
+            return [
+                'estado' => 'cerrado',
+                'inicio' => date('Y-m-d H:i:s', $tsInicio),
+                'cierre' => date('Y-m-d H:i:s', $tsCierre),
+                'inicio_iso' => $dtInicio->format(\DateTimeInterface::ATOM),
+                'cierre_iso' => $dtCierre->format(\DateTimeInterface::ATOM),
+                'mensaje' => 'El proceso de inscripción cerró el ' . $dtCierre->format('d/m/Y H:i') . '.',
+            ];
+        }
+
+        return [
+            'estado' => 'abierto',
+            'inicio' => date('Y-m-d H:i:s', $tsInicio),
+            'cierre' => date('Y-m-d H:i:s', $tsCierre),
+            'inicio_iso' => $dtInicio->format(\DateTimeInterface::ATOM),
+            'cierre_iso' => $dtCierre->format(\DateTimeInterface::ATOM),
+            'mensaje' => 'Inscripciones abiertas hasta el ' . $dtCierre->format('d/m/Y H:i') . '.',
+        ];
+    }
+
+    /**
+     * Limpia y valida documento según sigla del país ('cl' valida formato RUT).
+     * Devuelve el documento limpio comparable contra `users_detalle.documento`.
+     *
+     * @return array{valido:bool, documento:string, sin_guion:string, error:string}
+     */
+    public static function validarDocumento(?string $paisSigla, string $documento): array
+    {
+        $sigla = strtolower(trim((string) $paisSigla));
+        $raw = trim($documento);
+        if ($raw === '') {
+            return ['valido' => false, 'documento' => '', 'sin_guion' => '', 'error' => 'El documento es obligatorio.'];
+        }
+
+        if ($sigla === 'cl') {
+            $clean = strtoupper(preg_replace('/[^0-9kK]/', '', $raw) ?? '');
+            if (strlen($clean) < 7 || strlen($clean) > 10) {
+                return ['valido' => false, 'documento' => '', 'sin_guion' => '', 'error' => 'RUT chileno inválido (ingresa cuerpo y dígito verificador, ej: 12.345.678-9).'];
+            }
+
+            $cuerpo = substr($clean, 0, -1);
+            $dv = substr($clean, -1);
+            if (! ctype_digit($cuerpo)) {
+                return ['valido' => false, 'documento' => '', 'sin_guion' => '', 'error' => 'RUT chileno inválido.'];
+            }
+
+            // Verificar dígito verificador Módulo 11 si viene con guión o formato completo
+            $suma = 0;
+            $mult = 2;
+            for ($i = strlen($cuerpo) - 1; $i >= 0; $i--) {
+                $suma += (int) $cuerpo[$i] * $mult;
+                $mult = $mult === 7 ? 2 : $mult + 1;
+            }
+            $resto = 11 - ($suma % 11);
+            $dvEsperado = $resto === 11 ? '0' : ($resto === 10 ? 'K' : (string) $resto);
+
+            if ($dv !== $dvEsperado) {
+                return ['valido' => false, 'documento' => '', 'sin_guion' => '', 'error' => 'El dígito verificador del RUT no coincide.'];
+            }
+
+            return [
+                'valido' => true,
+                'documento' => $cuerpo . '-' . $dv,
+                'sin_guion' => $cuerpo,
+                'error' => '',
+            ];
+        }
+
+        $clean = strtoupper(preg_replace('/[^A-Za-z0-9\-]/', '', $raw) ?? '');
+        if (strlen($clean) < 5) {
+            return ['valido' => false, 'documento' => '', 'sin_guion' => '', 'error' => 'Documento inválido (mínimo 5 caracteres).'];
+        }
+
+        return [
+            'valido' => true,
+            'documento' => $clean,
+            'sin_guion' => str_replace('-', '', $clean),
+            'error' => '',
+        ];
+    }
+
+    /**
+     * Construye la URL absoluta del formulario público respetando HTTPS detrás de reverse proxy.
+     */
+    public static function buildPublicUrl(string $path): string
+    {
+        $path = '/' . ltrim($path, '/');
+        $host = trim((string) ($_SERVER['HTTP_X_FORWARDED_HOST'] ?? ($_SERVER['HTTP_HOST'] ?? '')));
+        if ($host === '') {
+            return $path;
+        }
+        $forwardedProto = strtolower(trim((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')));
+        $httpsOn = (! empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+            || $forwardedProto === 'https'
+            || str_contains($host, 'mavoo.fit');
+        $scheme = $httpsOn ? 'https' : 'http';
+
+        return $scheme . '://' . $host . $path;
+    }
+}

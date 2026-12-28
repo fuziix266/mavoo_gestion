@@ -21,6 +21,8 @@ use Ligas\Controller\NotificacionesController;
 use Ligas\Controller\NotificacionesControllerFactory;
 use Ligas\Controller\RankingController;
 use Ligas\Controller\RankingControllerFactory;
+use Ligas\Controller\RegistroController;
+use Ligas\Controller\RegistroControllerFactory;
 use Ligas\Controller\SedesController;
 use Ligas\Controller\SedesControllerFactory;
 
@@ -39,6 +41,11 @@ $secciones = [
         [
             'guardar' => ['guardar'],
             'edit' => ['edit', ['uuid' => '[a-f0-9\-]+']],
+            'buscar-usuario' => ['buscarUsuario'],
+            'compartir' => ['compartir'],
+            'quitar-acceso' => ['quitarAcceso'],
+            'traspasar' => ['traspasar'],
+            'regenerar-link' => ['regenerarLink'],
         ],
     ],
     'sedes' => [
@@ -229,6 +236,46 @@ foreach ($secciones as $seccion => $info) {
     }
 }
 
+$routes['ligas.registro'] = [
+    'type' => Segment::class,
+    'options' => [
+        'route' => '/registro/:token',
+        'constraints' => [
+            'token' => '[a-zA-Z0-9_-]+',
+        ],
+        'defaults' => [
+            'controller' => RegistroController::class,
+            'action' => 'index',
+        ],
+    ],
+];
+$routes['ligas.registro.inscribir'] = [
+    'type' => Segment::class,
+    'options' => [
+        'route' => '/registro/:token/inscribir',
+        'constraints' => [
+            'token' => '[a-zA-Z0-9_-]+',
+        ],
+        'defaults' => [
+            'controller' => RegistroController::class,
+            'action' => 'inscribir',
+        ],
+    ],
+];
+$routes['ligas.registro.estado'] = [
+    'type' => Segment::class,
+    'options' => [
+        'route' => '/registro/:token/estado',
+        'constraints' => [
+            'token' => '[a-zA-Z0-9_-]+',
+        ],
+        'defaults' => [
+            'controller' => RegistroController::class,
+            'action' => 'estado',
+        ],
+    ],
+];
+
 $config['router']['routes'] = $routes;
 
 $config['controllers'] = [
@@ -242,6 +289,7 @@ $config['controllers'] = [
         'Ligas\\Controller\\FixtureController' => FixtureControllerFactory::class,
         'Ligas\\Controller\\NotificacionesController' => NotificacionesControllerFactory::class,
         'Ligas\\Controller\\LogsController' => LogsControllerFactory::class,
+        RegistroController::class => RegistroControllerFactory::class,
     ],
 ];
 

@@ -1,0 +1,94 @@
+<?php
+$evento = $this->evento ?? [];
+$ajuste = $this->ajuste ?? [];
+$categoriaNombre = (string) ($this->categoriaNombre ?? '');
+$jugadores = $this->jugadores ?? [];
+$orden = (int) ($this->orden ?? 1);
+$token = (string) ($this->token ?? '');
+$tituloEvento = trim((string) ($ajuste['nombre_evento'] ?? ($evento['titulo'] ?? 'Torneo Mavoo')));
+$volverUrl = $this->url('ligas.registro', ['token' => $token]);
+?>
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Inscripción Confirmada - <?= $this->escapeHtml($tituloEvento) ?></title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            background: linear-gradient(135deg, #0165ef 0%, #004bb8 45%, #002875 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            color: #0f172a;
+        }
+        .ok-card {
+            background: #fff;
+            border-radius: 20px;
+            max-width: 620px;
+            width: 100%;
+            padding: 36px 28px;
+            box-shadow: 0 24px 60px rgba(0, 20, 70, 0.3);
+            text-align: center;
+        }
+        .ok-icon {
+            width: 68px;
+            height: 68px;
+            border-radius: 50%;
+            background: #dcfce7;
+            color: #16a34a;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2rem;
+            font-weight: 800;
+            margin-bottom: 16px;
+        }
+        h1 { font-size: 1.75rem; margin-bottom: 8px; }
+        .sub { color: #475569; margin-bottom: 22px; }
+        .summary {
+            text-align: left;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 14px;
+            padding: 18px 20px;
+            margin-bottom: 24px;
+        }
+        .summary p { margin-bottom: 8px; font-size: 0.95rem; }
+        .summary p:last-child { margin-bottom: 0; }
+        .btn-back {
+            display: inline-block;
+            background: #0165ef;
+            color: #fff;
+            text-decoration: none;
+            font-weight: 700;
+            padding: 12px 24px;
+            border-radius: 10px;
+        }
+        .btn-back:hover { background: #004bb8; }
+    </style>
+</head>
+<body>
+<div class="ok-card">
+    <div class="ok-icon">✓</div>
+    <h1>¡Inscripción Confirmada!</h1>
+    <p class="sub"><?= $this->escapeHtml($tituloEvento) ?></p>
+    <div class="summary">
+        <p><strong>Categoría:</strong> <?= $this->escapeHtml($categoriaNombre) ?></p>
+        <p><strong>N° de inscripción en categoría:</strong> #<?= $orden ?></p>
+        <?php foreach ($jugadores as $i => $j): ?>
+            <p>
+                <strong>Jugador <?= $i + 1 ?>:</strong>
+                <?= $this->escapeHtml((string) ($j['nombre'] ?? '')) ?>
+                (<?= $this->escapeHtml((string) ($j['documento'] ?? '')) ?> · <?= $this->escapeHtml((string) ($j['correo'] ?? '')) ?>)
+            </p>
+        <?php endforeach; ?>
+    </div>
+    <a href="<?= $this->escapeHtmlAttr($volverUrl) ?>" class="btn-back">Volver al formulario de inscripción</a>
+</div>
+</body>
+</html>

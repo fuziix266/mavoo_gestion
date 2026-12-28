@@ -26,6 +26,7 @@ use Ligas\Controller\LogsController;
 use Ligas\Controller\NominasController;
 use Ligas\Controller\NotificacionesController;
 use Ligas\Controller\RankingController;
+use Ligas\Controller\RegistroController;
 use Ligas\Controller\SedesController;
 use PHPUnit\Framework\TestCase;
 use Reservas\Controller\IndexController as ReservasController;
@@ -40,6 +41,7 @@ class GestionLaminasIntegrationTest extends TestCase
     private static array $cleanupEventIds = [];
     private static array $cleanupSedeListaUuids = [];
     private static array $cleanupRankingUuids = [];
+    private static array $cleanupUserIds = [];
 
     public static function setUpBeforeClass(): void
     {
@@ -73,6 +75,12 @@ class GestionLaminasIntegrationTest extends TestCase
         }
         foreach (self::$cleanupRankingUuids as $ru) {
             self::$pdo->prepare('DELETE FROM mod_gestion_rankings WHERE uuid = ?')->execute([$ru]);
+        }
+        foreach (self::$cleanupUserIds as $uid) {
+            self::$pdo->prepare('DELETE FROM user_whatsapp WHERE user_id = ?')->execute([$uid]);
+            self::$pdo->prepare('DELETE FROM model_has_roles WHERE model_id = ?')->execute([$uid]);
+            self::$pdo->prepare('DELETE FROM users_detalle WHERE user_id = ?')->execute([$uid]);
+            self::$pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$uid]);
         }
     }
 
@@ -470,5 +478,194 @@ class GestionLaminasIntegrationTest extends TestCase
         ]);
         $resp = $metaCtrl->getList();
         $this->assertSame('challenge_ok_123', $resp->getContent());
+    }
+
+    public function testAjustesInscripcionPublicaYTraspasoTorneo(): void
+    {
+        $ownerA = self::$pdo->query("SELECT id, uuid, name, email FROM users WHERE id = 14 LIMIT 1")->fetch(\PDO::FETCH_ASSOC);
+        $targetRows = self::$pdo->query(
+            "SELECT u.id, u.uuid, u.name, u.email
+               FROM users u
+              WHERE u.id != 14
+                AND NOT EXISTS (
+                    SELECT 1 FROM model_has_roles mhr
+                    INNER JOIN roles r ON r.id = mhr.role_id
+                    WHERE mhr.model_id = u.id AND r.name IN ('dios', 'ceo')
+                )
+              ORDER BY u.id ASC
+              LIMIT 2"
+        )->fetchAll(\PDO::FETCH_ASSOC);
+        $targetB = $targetRows[0] ?? null;
+        $userC = $targetRows[1] ?? null;
+        $this->assertNotEmpty($ownerA);
+        $this->assertNotEmpty($targetB);
+        $this->assertNotEmpty($userC);
+
+        $auth = new AuthService(new \Laminas\Authentication\AuthenticationService(), self::$db);
+        $ajustesCtrl = new AjustesController($auth, self::$db);
+
+        // 1. Crear torneo como ownerA y verificar generación automática de link de inscripción
+        $this->mockSessionUser((int) $ownerA['id'], (string) $ownerA['uuid'], (string) $ownerA['name'], (string) $ownerA['email'], ['admin_padel']);
+        $tsSuffix = time();
+        $titulo = 'TestInscripcionYTraspaso_' . $tsSuffix;
+        $inicio = date('Y-m-d\TH:i', time() - 3600);
+        $cierre = date('Y-m-d\TH:i', time() + 86400);
+
+        $this->attachEvent($ajustesCtrl, ['deporte' => 'padel'], 'POST', [
+            'nombre_evento' => $titulo,
+            'modalidad' => 'Dobles',
+            'inscripciones_inicio' => $inicio,
+            'inscripciones_cierre' => $cierre,
+            'restriccion_total' => '0',
+            'restriccion_diaria' => '0',
+        ]);
+        $ajustesCtrl->guardarAction();
+
+        $stmtEv = self::$pdo->prepare('SELECT * FROM mod_eventos WHERE titulo = ? ORDER BY id DESC LIMIT 1');
+        $stmtEv->execute([$titulo]);
+        $evRow = $stmtEv->fetch(\PDO::FETCH_ASSOC);
+        $this->assertNotEmpty($evRow);
+        self::$cleanupEventIds[] = (int) $evRow['id'];
+
+        $token = (string) ($evRow['inscripcion'] ?? '');
+        $this->assertNotSame('', $token, 'Al crear un evento debe generarse automáticamente mod_eventos.inscripcion');
+
+        // 2. Simular evento legado sin token (NULL) y validar backfill automático al guardar ajustes
+        self::$pdo->prepare('UPDATE mod_eventos SET inscripcion = NULL WHERE id = ?')->execute([(int) $evRow['id']]);
+        $this->attachEvent($ajustesCtrl, ['deporte' => 'padel'], 'POST', [
+            'uuid' => $evRow['uuid'],
+            'nombre_evento' => $titulo,
+            'modalidad' => 'Dobles',
+            'inscripciones_inicio' => $inicio,
+            'inscripciones_cierre' => $cierre,
+        ]);
+        $ajustesCtrl->guardarAction();
+        $stmtTok = self::$pdo->prepare('SELECT inscripcion FROM mod_eventos WHERE id = ?');
+        $stmtTok->execute([(int) $evRow['id']]);
+        $tokenBackfill = (string) $stmtTok->fetchColumn();
+        $this->assertNotSame('', $tokenBackfill, 'Al guardar ajustes de un evento con inscripcion=NULL debe regenerar el token');
+
+        // Verificar que editAction expone linkInscripcionPublico y ventana abierta
+        $this->attachEvent($ajustesCtrl, ['deporte' => 'padel', 'uuid' => $evRow['uuid']]);
+        $vmEdit = $ajustesCtrl->editAction();
+        $this->assertStringContainsString('/registro/' . $tokenBackfill, (string) $vmEdit->getVariable('linkInscripcionPublico'));
+        $this->assertSame('abierto', $vmEdit->getVariable('ventanaInscripcion')['estado']);
+
+        // 3. Crear categoría activa para probar formulario público sin sesión
+        $catLista = self::$pdo->query("SELECT uuid FROM mod_gestion_categorias_listas WHERE deporte = 'padel' LIMIT 1")->fetchColumn();
+        $catUuid = \Ramsey\Uuid\Uuid::uuid4()->toString();
+        self::$pdo->prepare(
+            "INSERT INTO mod_gestion_categorias (mod_evento_id, uuid, categoria, color, inscritos, limite, a_considerar, activo, created_at, updated_at)
+             VALUES (?, ?, ?, '#0165ef', 0, 8, 8, 1, NOW(), NOW())"
+        )->execute([(int) $evRow['id'], $catUuid, $catLista]);
+
+        // Limpiar sesión simulada para garantizar que /registro/:token funciona públicamente sin login
+        (new Container('auth'))->getManager()->getStorage()->clear('auth');
+        $regCtrl = new RegistroController(self::$db);
+        $this->attachEvent($regCtrl, ['token' => $tokenBackfill]);
+        $vmReg = $regCtrl->indexAction();
+        $this->assertNotNull($vmReg->getVariable('evento'));
+        $this->assertSame('abierto', $vmReg->getVariable('ventana')['estado']);
+
+        $chileUuid = (string) self::$pdo->query("SELECT uuid FROM paises WHERE LOWER(sigla) = 'cl' LIMIT 1")->fetchColumn();
+        $mail1 = "pub1.{$tsSuffix}@mavoo.fit";
+        $mail2 = "pub2.{$tsSuffix}@mavoo.fit";
+        $this->attachEvent($regCtrl, ['token' => $tokenBackfill], 'POST', [
+            'nombre1' => 'Jugador Publico Uno',
+            'modalidad1' => 'hombre',
+            'pais1' => $chileUuid,
+            'documento1' => '11111111-1',
+            'correo1' => $mail1,
+            'telefono1' => '56912345678',
+            'nombre2' => 'Jugador Publico Dos',
+            'modalidad2' => 'hombre',
+            'pais2' => $chileUuid,
+            'documento2' => '22222222-2',
+            'correo2' => $mail2,
+            'telefono2' => '56987654321',
+            'categoria' => $catUuid,
+        ]);
+        $vmRes = $regCtrl->inscribirAction();
+        $this->assertSame('ligas/registro/exito', $vmRes->getTemplate());
+
+        $stmtInsc = self::$pdo->prepare('SELECT inscritos FROM mod_gestion_categorias WHERE uuid = ?');
+        $stmtInsc->execute([$catUuid]);
+        $this->assertSame(1, (int) $stmtInsc->fetchColumn());
+
+        foreach ([$mail1, $mail2] as $mTmp) {
+            $uidTmp = self::$pdo->prepare('SELECT id FROM users WHERE email = ?');
+            $uidTmp->execute([$mTmp]);
+            $uVal = (int) $uidTmp->fetchColumn();
+            if ($uVal > 0) {
+                self::$cleanupUserIds[] = $uVal;
+            }
+        }
+
+        // Re-intento duplicado debe rechazarse (422) y no incrementar inscritos
+        $this->attachEvent($regCtrl, ['token' => $tokenBackfill], 'POST', [
+            'nombre1' => 'Jugador Publico Uno',
+            'modalidad1' => 'hombre',
+            'pais1' => $chileUuid,
+            'documento1' => '11111111-1',
+            'correo1' => $mail1,
+            'telefono1' => '56912345678',
+            'nombre2' => 'Jugador Publico Tres',
+            'modalidad2' => 'hombre',
+            'pais2' => $chileUuid,
+            'documento2' => '12345678-5',
+            'correo2' => "pub3.{$tsSuffix}@mavoo.fit",
+            'telefono2' => '56911112222',
+            'categoria' => $catUuid,
+        ]);
+        $vmDup = $regCtrl->inscribirAction();
+        $this->assertSame('ligas/registro/index', $vmDup->getTemplate());
+        $this->assertNotEmpty($vmDup->getVariable('errores'));
+
+        // 4. Compartir y Traspasar propiedad del torneo desde SuperAdmin (ownerA, id=14) hacia targetB
+        $this->mockSessionUser((int) $ownerA['id'], (string) $ownerA['uuid'], (string) $ownerA['name'], (string) $ownerA['email'], ['dios']);
+        $this->attachEvent($ajustesCtrl, ['deporte' => 'padel'], 'POST', [
+            'evento_uuid' => $evRow['uuid'],
+            'user_id' => (int) $targetB['id'],
+            'mantener_acceso' => '0',
+        ]);
+        $resTraspaso = $ajustesCtrl->traspasarAction();
+        $this->assertInstanceOf(JsonModel::class, $resTraspaso);
+        $this->assertTrue((bool) $resTraspaso->getVariable('ok'));
+        $this->assertFalse((bool) $resTraspaso->getVariable('perdio_acceso'), 'SuperAdmin conserva visibilidad');
+
+        $stmtNewOwner = self::$pdo->prepare('SELECT user_id FROM mod_eventos WHERE id = ?');
+        $stmtNewOwner->execute([(int) $evRow['id']]);
+        $this->assertSame((int) $targetB['id'], (int) $stmtNewOwner->fetchColumn());
+
+        // Verificar que targetB ahora ve el torneo en Ajustes (sin rol dios/ceo)
+        $this->mockSessionUser((int) $targetB['id'], (string) $targetB['uuid'], (string) $targetB['name'], (string) $targetB['email'], ['admin_padel']);
+        $this->attachEvent($ajustesCtrl, ['deporte' => 'padel', 'uuid' => $evRow['uuid']]);
+        $vmB = $ajustesCtrl->editAction();
+        $eventosB = $vmB->getVariable('eventos');
+        $idsB = array_map(static fn ($e) => (int) $e['id'], $eventosB);
+        $this->assertContains((int) $evRow['id'], $idsB);
+
+        // Compartir con userC como co-administrador, luego traspasar de targetB a userC sin mantener acceso
+        $this->attachEvent($ajustesCtrl, ['deporte' => 'padel'], 'POST', [
+            'evento_uuid' => $evRow['uuid'],
+            'user_id' => (int) $userC['id'],
+        ]);
+        $resShare = $ajustesCtrl->compartirAction();
+        $this->assertTrue((bool) $resShare->getVariable('ok'));
+
+        $this->attachEvent($ajustesCtrl, ['deporte' => 'padel'], 'POST', [
+            'evento_uuid' => $evRow['uuid'],
+            'user_id' => (int) $userC['id'],
+            'mantener_acceso' => '0',
+        ]);
+        $resTraspasoB = $ajustesCtrl->traspasarAction();
+        $this->assertTrue((bool) $resTraspasoB->getVariable('ok'));
+        $this->assertTrue((bool) $resTraspasoB->getVariable('perdio_acceso'));
+
+        // targetB ya no ve el torneo tras cederlo sin mantener acceso
+        $this->attachEvent($ajustesCtrl, ['deporte' => 'padel']);
+        $vmBAfter = $ajustesCtrl->indexAction();
+        $idsBAfter = array_map(static fn ($e) => (int) $e['id'], $vmBAfter->getVariable('eventos'));
+        $this->assertNotContains((int) $evRow['id'], $idsBAfter);
     }
 }

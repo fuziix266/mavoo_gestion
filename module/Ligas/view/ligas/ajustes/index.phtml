@@ -6,6 +6,13 @@ $evento = $this->evento;
 $eventos = $this->eventos;
 $ultimoAjuste = $this->ultimoAjuste;
 $paises = $this->paises;
+$propietario = $this->propietario ?? null;
+$miembros = $this->miembros ?? [];
+$esSuperAdmin = (bool) ($this->esSuperAdmin ?? false);
+$puedeTraspasar = (bool) ($this->puedeTraspasar ?? false);
+$ventanaInscripcion = $this->ventanaInscripcion ?? null;
+$linkInscripcionPublico = (string) ($this->linkInscripcionPublico ?? '');
+$errorAcceso = $this->errorAcceso ?? null;
 ?>
 <?php $this->headLink()->appendStylesheet($this->basePath('assets/vendor/apexcharts/apexcharts.css')); ?>
 <?php $this->headLink()->appendStylesheet($this->basePath('assets/vendor/glightbox/glightbox.min.css')); ?>
@@ -36,12 +43,21 @@ $paises = $this->paises;
             <div class="card-body">
                 <div class="row app-form">
                     <div class="col-xxl-12">
+                        <?php if (!empty($errorAcceso)): ?>
+                            <div class="alert alert-danger mt-2 mb-2"><?= $this->escapeHtml((string) $errorAcceso) ?></div>
+                        <?php endif; ?>
                         <div class="mt-1 mb-3">
                             <label class="form-label"><?= __('deporte_padel.etiqueta_evento') ?></label>
                             <select name="selector_evento" class="select-example form-select select-basic" onchange="if(this.value) window.location.href=this.value">
                                 <option value=""><?= $evento ? $this->escapeHtml(__('deporte_padel.evento_seleccionado') . (trim((string) ($evento['titulo'] ?? '')) !== '' ? $evento['titulo'] : '(Sin título)')) : __('deporte_padel.seleccionar_evento') ?></option>
-                                <?php foreach($eventos as $ev): $evTit = trim((string) ($ev['titulo'] ?? '')); ?>
-                                    <option value="<?= $this->url('ligas.ajustes.edit', ['deporte' => $deporte ?? 'padel', 'uuid' => $ev['uuid']]) ?>" <?= $evento && $evento['id'] === $ev['id'] ? 'selected' : '' ?>><?= $this->escapeHtml($evTit !== '' ? $evTit : '(Sin título #' . (int) ($ev['id'] ?? 0) . ')') ?></option>
+                                <?php foreach($eventos as $ev):
+                                    $evTit = trim((string) ($ev['titulo'] ?? ''));
+                                    $labelEv = $evTit !== '' ? $evTit : '(Sin título #' . (int) ($ev['id'] ?? 0) . ')';
+                                    if ($esSuperAdmin && !empty($ev['owner_name'])) {
+                                        $labelEv .= ' — [' . $ev['owner_name'] . ']';
+                                    }
+                                ?>
+                                    <option value="<?= $this->url('ligas.ajustes.edit', ['deporte' => $deporte ?? 'padel', 'uuid' => $ev['uuid']]) ?>" <?= $evento && $evento['id'] === $ev['id'] ? 'selected' : '' ?>><?= $this->escapeHtml($labelEv) ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
@@ -133,13 +149,19 @@ $paises = $this->paises;
                                         <?php endfor; ?>
                                     </select>
                                 </div>
+                                <?php
+                                    $rawInscIni = (string) old('inscripciones_inicio', $ultimoAjuste['inscripciones_inicio'] ?? '');
+                                    $valInscIni = $rawInscIni !== '' && strtotime($rawInscIni) !== false ? date('Y-m-d\TH:i', strtotime($rawInscIni)) : $rawInscIni;
+                                    $rawInscFin = (string) old('inscripciones_cierre', $ultimoAjuste['inscripciones_cierre'] ?? '');
+                                    $valInscFin = $rawInscFin !== '' && strtotime($rawInscFin) !== false ? date('Y-m-d\TH:i', strtotime($rawInscFin)) : $rawInscFin;
+                                ?>
                                 <div class="col-md-6 mb-3">
                                     <label class="form-label"><?= __('deporte_padel.inicio_inscripcion') ?></label>
-                                    <input type="datetime-local" name="inscripciones_inicio" class="form-control" <?= in_array('inscripciones_inicio', $bloqueados) ? 'readonly disabled' : '' ?> value="<?= $this->escapeHtmlAttr((string) old('inscripciones_inicio', $ultimoAjuste['inscripciones_inicio'] ?? '')) ?>">
+                                    <input type="datetime-local" name="inscripciones_inicio" class="form-control" <?= in_array('inscripciones_inicio', $bloqueados) ? 'readonly disabled' : '' ?> value="<?= $this->escapeHtmlAttr($valInscIni) ?>">
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <label class="form-label"><?= __('deporte_padel.cierre_inscripcion') ?></label>
-                                    <input type="datetime-local" name="inscripciones_cierre" class="form-control" <?= in_array('inscripciones_cierre', $bloqueados) ? 'readonly disabled' : '' ?> value="<?= $this->escapeHtmlAttr((string) old('inscripciones_cierre', $ultimoAjuste['inscripciones_cierre'] ?? '')) ?>">
+                                    <input type="datetime-local" name="inscripciones_cierre" class="form-control" <?= in_array('inscripciones_cierre', $bloqueados) ? 'readonly disabled' : '' ?> value="<?= $this->escapeHtmlAttr($valInscFin) ?>">
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <label class="form-label"><?= __('deporte_padel.restricciones_horarias_total') ?></label>
@@ -191,26 +213,322 @@ $paises = $this->paises;
                     </div>
                 </div>
             </div>
-            <?php if(!empty($evento['inscripcion'])): ?>
-                <div class="col-xxl-12">
+            <?php if ($evento): ?>
+                <div class="col-xxl-12 mt-3">
                     <div class="card">
-                        <div class="card-header">
-                            <h5 class="mb-0"><?= __('deporte_padel.formulario_inscripcion') ?></h5>
+                        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                            <h5 class="mb-0"><i class="ti ti-link me-1"></i> <?= __('deporte_padel.formulario_inscripcion') ?></h5>
+                            <?php if ($ventanaInscripcion):
+                                $estV = $ventanaInscripcion['estado'] ?? 'sin_fechas';
+                                $badgeClass = match ($estV) {
+                                    'abierto' => 'bg-success',
+                                    'pendiente' => 'bg-warning text-dark',
+                                    'cerrado' => 'bg-danger',
+                                    default => 'bg-secondary',
+                                };
+                                $badgeTexto = match ($estV) {
+                                    'abierto' => 'Inscripciones abiertas',
+                                    'pendiente' => 'Próximas a abrir',
+                                    'cerrado' => 'Inscripciones cerradas',
+                                    default => 'Faltan fechas de inscripción',
+                                };
+                            ?>
+                                <span class="badge <?= $badgeClass ?>"><?= $this->escapeHtml($badgeTexto) ?></span>
+                            <?php endif; ?>
                         </div>
-                        <div class="card-body d-flex align-items-center">
-                            <input type="text" class="form-control me-2" value="https://info.mavoo.org/registro/<?= $evento['inscripcion'] ?>/" id="linkInscripcion" readonly>
-                            <button class="btn btn-primary" onclick="copiarLink()"><?= __('deporte_padel.copiar') ?></button>
+                        <div class="card-body">
+                            <?php if ($linkInscripcionPublico !== ''): ?>
+                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                    <input type="text" class="form-control flex-grow-1" style="min-width:260px; flex:1 1 320px;" value="<?= htmlspecialchars($linkInscripcionPublico, ENT_QUOTES, 'UTF-8') ?>" id="linkInscripcion" readonly>
+                                    <button type="button" class="btn btn-primary" onclick="copiarLink()"><i class="ti ti-copy me-1"></i> <?= __('deporte_padel.copiar') ?></button>
+                                    <a href="<?= htmlspecialchars($linkInscripcionPublico, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener" id="btnAbrirLinkInscripcion" class="btn btn-outline-primary"><i class="ti ti-external-link me-1"></i> Abrir formulario</a>
+                                    <button type="button" class="btn btn-outline-secondary" id="btnRegenerarLink" onclick="regenerarLinkInscripcion()"><i class="ti ti-refresh me-1"></i> Regenerar</button>
+                                </div>
+                                <div id="copyFeedback" class="small text-success mt-2" style="display:none;"></div>
+                            <?php else: ?>
+                                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                                    <span class="text-muted">Este torneo aún no tenía un enlace de inscripción asignado.</span>
+                                    <button type="button" class="btn btn-primary" id="btnRegenerarLink" onclick="regenerarLinkInscripcion()"><i class="ti ti-link me-1"></i> Generar enlace ahora</button>
+                                </div>
+                            <?php endif; ?>
+                            <?php if (!empty($ventanaInscripcion['mensaje'])): ?>
+                                <div class="form-text text-muted mt-2"><?= $this->escapeHtml((string) $ventanaInscripcion['mensaje']) ?></div>
+                            <?php endif; ?>
                         </div>
                     </div>
                 </div>
+
+                <div class="col-xxl-12 mt-3" id="cardTraspasoEvento">
+                    <div class="card">
+                        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                            <h5 class="mb-0"><i class="ti ti-users me-1"></i> Administradores y Traspaso del Torneo</h5>
+                            <span class="small text-muted">Propietario actual: <strong id="ownerNombreActual"><?= $this->escapeHtml((string) ($propietario['name'] ?? 'Sin asignar')) ?></strong> (<span id="ownerEmailActual"><?= $this->escapeHtml((string) ($propietario['email'] ?? '—')) ?></span>)</span>
+                        </div>
+                        <div class="card-body">
+                            <div class="mb-3">
+                                <label class="form-label fw-semibold">Personas con acceso a este torneo:</label>
+                                <div id="listaMiembrosEvento" class="d-flex flex-wrap gap-2">
+                                    <?php foreach ($miembros as $m):
+                                        $esOwnerM = $propietario && (int) $m['id'] === (int) $propietario['id'];
+                                    ?>
+                                        <span class="badge bg-light text-dark border p-2 d-inline-flex align-items-center gap-2" data-member-id="<?= (int) $m['id'] ?>">
+                                            <span>
+                                                <?= $this->escapeHtml((string) $m['name']) ?>
+                                                <small class="text-muted">(<?= $this->escapeHtml((string) $m['email']) ?>)</small>
+                                                <?php if ($esOwnerM): ?><span class="text-primary fw-bold ms-1">· Titular</span><?php endif; ?>
+                                            </span>
+                                            <?php if ($puedeTraspasar && !$esOwnerM): ?>
+                                                <button type="button" class="btn-close" style="font-size:0.65rem;" title="Quitar acceso" onclick="quitarAccesoTorneo(<?= (int) $m['id'] ?>)"></button>
+                                            <?php endif; ?>
+                                        </span>
+                                    <?php endforeach; ?>
+                                </div>
+                            </div>
+
+                            <div class="row g-3 align-items-end">
+                                <div class="col-md-6">
+                                    <label for="selectUsuarioGestion" class="form-label">Buscar usuario administrador / presidente</label>
+                                    <select id="selectUsuarioGestion" class="form-select" style="width: 100%;"></select>
+                                </div>
+                                <div class="col-md-6 d-flex flex-wrap gap-2">
+                                    <button type="button" class="btn btn-outline-primary" id="btnCompartirTorneo" onclick="compartirTorneo()">
+                                        <i class="ti ti-user-plus me-1"></i> Compartir como co-admin
+                                    </button>
+                                    <?php if ($puedeTraspasar): ?>
+                                        <button type="button" class="btn btn-warning" id="btnTraspasarTorneo" onclick="traspasarTorneo()">
+                                            <i class="ti ti-arrows-exchange me-1"></i> Traspasar propiedad
+                                        </button>
+                                    <?php endif; ?>
+                                </div>
+                                <?php if ($puedeTraspasar): ?>
+                                    <div class="col-12">
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="checkbox" id="checkMantenerAcceso" checked>
+                                            <label class="form-check-label" for="checkMantenerAcceso">
+                                                Mantener mi acceso como co-administrador después de traspasar la titularidad del torneo
+                                            </label>
+                                        </div>
+                                    </div>
+                                <?php endif; ?>
+                            </div>
+                            <div id="traspasoFeedback" class="alert mt-3 mb-0" style="display:none;"></div>
+                        </div>
+                    </div>
+                </div>
+
                 <script>
+                    const EVENTO_UUID_ACTUAL = <?= json_encode((string) ($evento['uuid'] ?? '')) ?>;
+                    const PUEDE_TRASPASAR_EVENTO = <?= $puedeTraspasar ? 'true' : 'false' ?>;
+                    const URL_REGENERAR_LINK = <?= json_encode($this->url('ligas.ajustes.regenerar-link', ['deporte' => $deporte])) ?>;
+                    const URL_BUSCAR_USUARIO = <?= json_encode($this->url('ligas.ajustes.buscar-usuario', ['deporte' => $deporte])) ?>;
+                    const URL_COMPARTIR_TORNEO = <?= json_encode($this->url('ligas.ajustes.compartir', ['deporte' => $deporte])) ?>;
+                    const URL_QUITAR_ACCESO = <?= json_encode($this->url('ligas.ajustes.quitar-acceso', ['deporte' => $deporte])) ?>;
+                    const URL_TRASPASAR_TORNEO = <?= json_encode($this->url('ligas.ajustes.traspasar', ['deporte' => $deporte])) ?>;
+                    const URL_AJUSTES_BASE = <?= json_encode($this->url('ligas.ajustes', ['deporte' => $deporte])) ?>;
+
                     function copiarLink() {
-                        let input = document.getElementById("linkInscripcion");
-                        input.select();
-                        input.setSelectionRange(0, 99999);
-                        document.execCommand("copy");
-                        alert("<?= __('deporte_padel.enlace_copiado') ?>" + input.value);
+                        const input = document.getElementById("linkInscripcion");
+                        if (!input) return;
+                        const text = input.value;
+                        const showOk = function () {
+                            const fb = document.getElementById("copyFeedback");
+                            if (fb) {
+                                fb.textContent = <?= json_encode(__('deporte_padel.enlace_copiado')) ?> + text;
+                                fb.style.display = "block";
+                            }
+                        };
+                        if (navigator.clipboard && window.isSecureContext) {
+                            navigator.clipboard.writeText(text).then(showOk).catch(function () {
+                                input.select();
+                                input.setSelectionRange(0, 99999);
+                                document.execCommand("copy");
+                                showOk();
+                            });
+                        } else {
+                            input.select();
+                            input.setSelectionRange(0, 99999);
+                            document.execCommand("copy");
+                            showOk();
+                        }
                     }
+
+                    async function regenerarLinkInscripcion() {
+                        try {
+                            const resp = await fetch(URL_REGENERAR_LINK, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                                body: JSON.stringify({ evento_uuid: EVENTO_UUID_ACTUAL })
+                            });
+                            const data = await resp.json();
+                            if (!data.ok) {
+                                alert(data.error || 'No se pudo generar el enlace.');
+                                return;
+                            }
+                            const inp = document.getElementById('linkInscripcion');
+                            const openBtn = document.getElementById('btnAbrirLinkInscripcion');
+                            if (inp && openBtn) {
+                                inp.value = data.url;
+                                openBtn.href = data.url;
+                                const fb = document.getElementById('copyFeedback');
+                                if (fb) {
+                                    fb.textContent = 'Enlace actualizado: ' + data.url;
+                                    fb.style.display = 'block';
+                                }
+                            } else {
+                                window.location.reload();
+                            }
+                        } catch (e) {
+                            alert('Error de conexión al generar el enlace.');
+                        }
+                    }
+
+                    function mostrarFeedbackTraspaso(ok, msg) {
+                        const el = document.getElementById('traspasoFeedback');
+                        if (!el) return;
+                        el.className = 'alert mt-3 mb-0 ' + (ok ? 'alert-success' : 'alert-danger');
+                        el.textContent = msg;
+                        el.style.display = 'block';
+                    }
+
+                    function renderizarMiembrosTorneo(propietario, miembros) {
+                        if (propietario) {
+                            const n = document.getElementById('ownerNombreActual');
+                            const em = document.getElementById('ownerEmailActual');
+                            if (n) n.textContent = propietario.name || 'Sin asignar';
+                            if (em) em.textContent = propietario.email || '—';
+                        }
+                        const wrap = document.getElementById('listaMiembrosEvento');
+                        if (!wrap || !Array.isArray(miembros)) return;
+                        wrap.innerHTML = '';
+                        const ownerId = propietario ? Number(propietario.id) : 0;
+                        miembros.forEach(function (m) {
+                            const esOwner = Number(m.id) === ownerId;
+                            const span = document.createElement('span');
+                            span.className = 'badge bg-light text-dark border p-2 d-inline-flex align-items-center gap-2';
+                            const textSpan = document.createElement('span');
+                            textSpan.textContent = (m.name || '') + ' (' + (m.email || '') + ')';
+                            if (esOwner) {
+                                const tag = document.createElement('span');
+                                tag.className = 'text-primary fw-bold ms-1';
+                                tag.textContent = ' · Titular';
+                                textSpan.appendChild(tag);
+                            }
+                            span.appendChild(textSpan);
+                            if (PUEDE_TRASPASAR_EVENTO && !esOwner) {
+                                const btn = document.createElement('button');
+                                btn.type = 'button';
+                                btn.className = 'btn-close';
+                                btn.style.fontSize = '0.65rem';
+                                btn.title = 'Quitar acceso';
+                                btn.addEventListener('click', function () { quitarAccesoTorneo(m.id); });
+                                span.appendChild(btn);
+                            }
+                            wrap.appendChild(span);
+                        });
+                    }
+
+                    async function compartirTorneo() {
+                        const sel = document.getElementById('selectUsuarioGestion');
+                        const uid = sel ? sel.value : '';
+                        if (!uid) {
+                            mostrarFeedbackTraspaso(false, 'Selecciona primero un usuario del buscador.');
+                            return;
+                        }
+                        try {
+                            const resp = await fetch(URL_COMPARTIR_TORNEO, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                                body: JSON.stringify({ evento_uuid: EVENTO_UUID_ACTUAL, user_id: Number(uid) })
+                            });
+                            const data = await resp.json();
+                            mostrarFeedbackTraspaso(!!data.ok, data.message || data.error || 'Operación completada');
+                            if (data.ok) {
+                                renderizarMiembrosTorneo(data.propietario, data.miembros);
+                            }
+                        } catch (e) {
+                            mostrarFeedbackTraspaso(false, 'Error de conexión al compartir el torneo.');
+                        }
+                    }
+
+                    async function quitarAccesoTorneo(targetUserId) {
+                        if (!confirm('¿Quitar el acceso de este administrador al torneo?')) return;
+                        try {
+                            const resp = await fetch(URL_QUITAR_ACCESO, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                                body: JSON.stringify({ evento_uuid: EVENTO_UUID_ACTUAL, user_id: Number(targetUserId) })
+                            });
+                            const data = await resp.json();
+                            mostrarFeedbackTraspaso(!!data.ok, data.message || data.error || 'Acceso actualizado');
+                            if (data.ok) {
+                                renderizarMiembrosTorneo(data.propietario, data.miembros);
+                            }
+                        } catch (e) {
+                            mostrarFeedbackTraspaso(false, 'Error al revocar el acceso.');
+                        }
+                    }
+
+                    async function traspasarTorneo() {
+                        const sel = document.getElementById('selectUsuarioGestion');
+                        const uid = sel ? sel.value : '';
+                        if (!uid) {
+                            mostrarFeedbackTraspaso(false, 'Selecciona primero al usuario al que deseas traspasar el torneo.');
+                            return;
+                        }
+                        const selectedLabel = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : 'el usuario seleccionado';
+                        const mantener = document.getElementById('checkMantenerAcceso')?.checked ?? true;
+                        if (!confirm('¿Confirmas traspasar la titularidad de este torneo a ' + selectedLabel + '?')) {
+                            return;
+                        }
+                        try {
+                            const resp = await fetch(URL_TRASPASAR_TORNEO, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                                body: JSON.stringify({
+                                    evento_uuid: EVENTO_UUID_ACTUAL,
+                                    user_id: Number(uid),
+                                    mantener_acceso: mantener ? 1 : 0
+                                })
+                            });
+                            const data = await resp.json();
+                            mostrarFeedbackTraspaso(!!data.ok, data.message || data.error || 'Traspaso realizado');
+                            if (data.ok) {
+                                if (data.perdio_acceso) {
+                                    setTimeout(function () { window.location.href = URL_AJUSTES_BASE; }, 1200);
+                                } else {
+                                    renderizarMiembrosTorneo(data.propietario, data.miembros);
+                                }
+                            }
+                        } catch (e) {
+                            mostrarFeedbackTraspaso(false, 'Error de conexión al traspasar el torneo.');
+                        }
+                    }
+
+                    document.addEventListener('DOMContentLoaded', function () {
+                        if (window.jQuery && jQuery.fn.select2) {
+                            jQuery('#selectUsuarioGestion').select2({
+                                placeholder: 'Escribe nombre, correo o RUT...',
+                                allowClear: true,
+                                width: '100%',
+                                ajax: {
+                                    url: URL_BUSCAR_USUARIO,
+                                    dataType: 'json',
+                                    delay: 250,
+                                    data: function (params) {
+                                        return { q: params.term || '', page: params.page || 1 };
+                                    },
+                                    processResults: function (data) {
+                                        return {
+                                            results: data.results || [],
+                                            pagination: data.pagination || { more: false }
+                                        };
+                                    },
+                                    cache: true
+                                },
+                                minimumInputLength: 0
+                            });
+                        }
+                    });
                 </script>
             <?php endif; ?>
         </div>

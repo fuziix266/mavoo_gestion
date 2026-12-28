@@ -10,6 +10,7 @@ use Laminas\Db\Sql\Sql;
 use Laminas\Mvc\Controller\AbstractActionController;
 use Laminas\View\Model\JsonModel;
 use Laminas\View\Model\ViewModel;
+use Ligas\Service\InscripcionService;
 use Ramsey\Uuid\Uuid;
 
 /**
@@ -44,20 +45,38 @@ class AjustesController extends AbstractActionController
         $uuid = $this->params()->fromRoute('uuid');
         $identity = $this->auth->getIdentity() ?? [];
         $userId = (int) ($identity['id'] ?? 0);
+        $esSuperAdmin = $this->esSuperAdmin($userId);
 
         $evento = null;
         $ultimoAjuste = null;
+        $propietario = null;
+        $miembros = [];
+        $ventanaInscripcion = null;
+        $linkInscripcionPublico = '';
+        $errorAcceso = null;
 
         if ($uuid) {
-            $evento = $this->getEvento((string) $uuid, $userId);
-            $ultimoAjuste = $evento ? $this->getUltimoAjuste((int) $evento['id']) : null;
+            $eventoCandidato = $this->getEvento((string) $uuid, $userId);
+            if ($eventoCandidato && $this->puedeGestionarEvento($eventoCandidato, $userId)) {
+                $evento = $eventoCandidato;
+                $ultimoAjuste = $this->getUltimoAjuste((int) $evento['id']);
+                $propietario = $this->getPropietarioEvento((int) ($evento['user_id'] ?? 0));
+                $miembros = $this->getMiembrosEvento((int) $evento['id']);
+                $ventanaInscripcion = InscripcionService::estadoVentanaInscripcion($ultimoAjuste);
+                if (! empty($evento['inscripcion'])) {
+                    $pathReg = $this->url()->fromRoute('ligas.registro', ['token' => (string) $evento['inscripcion']]);
+                    $linkInscripcionPublico = InscripcionService::buildPublicUrl($pathReg);
+                }
+            } elseif ($eventoCandidato) {
+                $errorAcceso = 'No tienes permisos para administrar este evento.';
+            }
         }
 
-        $eventos = $this->getEventosPorUsuario($userId, $deporte);
+        $eventos = $this->getEventosPorUsuario($userId, $deporte, $esSuperAdmin);
         $paises = $this->getPaises();
 
         $menuEV = (object) [
-            'uuid' => $evento['uuid'] ?? ($uuid ?? ''),
+            'uuid' => $evento['uuid'] ?? '',
             'sedes' => (bool) $evento,
             'categorias' => (bool) $evento,
             'nominas' => (bool) $evento,
@@ -67,6 +86,8 @@ class AjustesController extends AbstractActionController
             'logs' => (bool) $evento,
         ];
 
+        $puedeTraspasar = $evento !== null && ($esSuperAdmin || (int) ($evento['user_id'] ?? 0) === $userId);
+
         return new ViewModel([
             'deporte' => $deporte,
             'evento' => $evento,
@@ -74,6 +95,13 @@ class AjustesController extends AbstractActionController
             'eventos' => $eventos,
             'paises' => $paises,
             'menuEV' => $menuEV,
+            'propietario' => $propietario,
+            'miembros' => $miembros,
+            'esSuperAdmin' => $esSuperAdmin,
+            'puedeTraspasar' => $puedeTraspasar,
+            'ventanaInscripcion' => $ventanaInscripcion,
+            'linkInscripcionPublico' => $linkInscripcionPublico,
+            'errorAcceso' => $errorAcceso,
         ]);
     }
 
@@ -117,18 +145,27 @@ class AjustesController extends AbstractActionController
                 [$uuidPost]
             );
             $evento = $eventoRows[0] ?? null;
-            if (! $evento) {
+            if (! $evento || ! $this->puedeGestionarEvento($evento, $userId)) {
                 $this->getResponse()->setStatusCode(403);
 
                 return new JsonModel(['error' => 'Acceso denegado']);
             }
+            if (empty(trim((string) ($evento['inscripcion'] ?? '')))) {
+                $nuevoToken = InscripcionService::generarTokenUnico($this->getPdo(), 'registro');
+                $this->dbWrite(
+                    'UPDATE mod_eventos SET inscripcion = ?, updated_at = UTC_TIMESTAMP() WHERE id = ?',
+                    [$nuevoToken, (int) $evento['id']]
+                );
+                $evento['inscripcion'] = $nuevoToken;
+            }
         } else {
             $newUuid = Uuid::uuid4()->toString();
+            $nuevoToken = InscripcionService::generarTokenUnico($this->getPdo(), 'registro');
             $tituloInicial = trim((string) ($post['nombre_evento'] ?? '')) ?: 'Nuevo evento sin título';
             $this->dbWrite(
-                'INSERT INTO mod_eventos (uuid, titulo, user_id, deporte, referencia_utc, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), UTC_TIMESTAMP())',
-                [$newUuid, $tituloInicial, $userId, $deporte]
+                'INSERT INTO mod_eventos (uuid, inscripcion, titulo, user_id, deporte, referencia_utc, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), UTC_TIMESTAMP())',
+                [$newUuid, $nuevoToken, $tituloInicial, $userId, $deporte]
             );
             $eventoRows = $this->dbQuery(
                 'SELECT * FROM mod_eventos WHERE uuid = ? LIMIT 1',
@@ -144,7 +181,7 @@ class AjustesController extends AbstractActionController
 
             // Agregar al usuario como moderador del evento
             $this->dbWrite(
-                'INSERT IGNORE INTO evento_user (mod_evento_id, user_id) VALUES (?, ?)',
+                'INSERT IGNORE INTO evento_user (mod_evento_id, user_id, created_at, updated_at) VALUES (?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())',
                 [(int) $evento['id'], $userId]
             );
         }
@@ -200,7 +237,10 @@ class AjustesController extends AbstractActionController
                 $nuevoValor = is_numeric($nuevoValor) ? $nuevoValor : null;
             }
             if ($nuevoValor !== null && in_array($campo, $camposFecha, true)) {
-                $nuevoValor = strtotime((string) $nuevoValor) !== false ? $nuevoValor : null;
+                $ts = strtotime((string) $nuevoValor);
+                $nuevoValor = $ts !== false
+                    ? date($campo === 'fecha_inicio' ? 'Y-m-d' : 'Y-m-d H:i:s', $ts)
+                    : null;
             }
 
             if (in_array($campo, $camposBloqueados, true)) {
@@ -250,8 +290,364 @@ class AjustesController extends AbstractActionController
     }
 
     // =====================================================================
+    //  REGENERAR LINK DE INSCRIPCIÓN & TRASPASO / COMPARTIR TORNEO
+    // =====================================================================
+
+    public function regenerarLinkAction(): JsonModel
+    {
+        if (! $this->getRequest()->isPost()) {
+            $this->getResponse()->setStatusCode(405);
+
+            return new JsonModel(['ok' => false, 'error' => 'Método no permitido']);
+        }
+        $data = $this->extractPayload();
+        $eventoUuid = trim((string) ($data['evento_uuid'] ?? ''));
+        $identity = $this->auth->getIdentity() ?? [];
+        $userId = (int) ($identity['id'] ?? 0);
+
+        $evento = $eventoUuid !== '' ? $this->getEvento($eventoUuid, $userId) : null;
+        if (! $evento || ! $this->puedeGestionarEvento($evento, $userId)) {
+            $this->getResponse()->setStatusCode(403);
+
+            return new JsonModel(['ok' => false, 'error' => 'Acceso denegado']);
+        }
+
+        $token = InscripcionService::generarTokenUnico($this->getPdo(), 'registro');
+        $this->dbWrite(
+            'UPDATE mod_eventos SET inscripcion = ?, updated_at = UTC_TIMESTAMP() WHERE id = ?',
+            [$token, (int) $evento['id']]
+        );
+        $pathReg = $this->url()->fromRoute('ligas.registro', ['token' => $token]);
+
+        return new JsonModel([
+            'ok' => true,
+            'token' => $token,
+            'url' => InscripcionService::buildPublicUrl($pathReg),
+        ]);
+    }
+
+    public function buscarUsuarioAction(): JsonModel
+    {
+        $q = trim((string) $this->params()->fromQuery('q', ''));
+        $page = max(1, (int) $this->params()->fromQuery('page', 1));
+        $perPage = 25;
+        $offset = ($page - 1) * $perPage;
+
+        $tokens = preg_split('/\s+/u', $q, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $whereParts = [];
+        $params = [];
+
+        foreach ($tokens as $tok) {
+            $like = '%' . mb_strtolower($tok, 'UTF-8') . '%';
+            $docClean = preg_replace('/[^0-9kK]/', '', $tok) ?? '';
+            if ($docClean !== '' && strlen($docClean) >= 4) {
+                $whereParts[] = "(LOWER(u.name) LIKE ? OR LOWER(u.email) LIKE ? OR REPLACE(REPLACE(LOWER(COALESCE(ud.documento, '')), '.', ''), '-', '') LIKE ?)";
+                $params[] = $like;
+                $params[] = $like;
+                $params[] = '%' . strtolower($docClean) . '%';
+            } else {
+                $whereParts[] = "(LOWER(u.name) LIKE ? OR LOWER(u.email) LIKE ? OR LOWER(COALESCE(ud.documento, '')) LIKE ?)";
+                $params[] = $like;
+                $params[] = $like;
+                $params[] = $like;
+            }
+        }
+
+        $whereSql = ! empty($whereParts) ? ('WHERE ' . implode(' AND ', $whereParts)) : '';
+        $rows = $this->dbQuery(
+            "SELECT u.id, u.uuid, u.name, u.email, ud.documento
+               FROM users u
+               LEFT JOIN users_detalle ud ON ud.user_id = u.id
+               {$whereSql}
+              ORDER BY u.name ASC
+              LIMIT {$perPage} OFFSET {$offset}",
+            $params
+        );
+
+        $results = array_map(static function ($r) {
+            $doc = trim((string) ($r['documento'] ?? ''));
+            $extra = (string) $r['email'];
+            if ($doc !== '') {
+                $extra .= ' · ' . $doc;
+            }
+
+            return [
+                'id' => (int) $r['id'],
+                'text' => $r['name'] . ' (' . $extra . ')',
+                'uuid' => $r['uuid'],
+                'name' => $r['name'],
+                'email' => $r['email'],
+                'documento' => $doc,
+            ];
+        }, $rows);
+
+        return new JsonModel([
+            'results' => $results,
+            'pagination' => ['more' => count($rows) === $perPage],
+        ]);
+    }
+
+    public function compartirAction(): JsonModel
+    {
+        if (! $this->getRequest()->isPost()) {
+            $this->getResponse()->setStatusCode(405);
+
+            return new JsonModel(['ok' => false, 'error' => 'Método no permitido']);
+        }
+        $data = $this->extractPayload();
+        $eventoUuid = trim((string) ($data['evento_uuid'] ?? ''));
+        $targetUserId = (int) ($data['user_id'] ?? 0);
+        $identity = $this->auth->getIdentity() ?? [];
+        $actorId = (int) ($identity['id'] ?? 0);
+
+        $evento = $eventoUuid !== '' ? $this->getEvento($eventoUuid, $actorId) : null;
+        if (! $evento || ! $this->puedeGestionarEvento($evento, $actorId)) {
+            $this->getResponse()->setStatusCode(403);
+
+            return new JsonModel(['ok' => false, 'error' => 'Acceso denegado al torneo']);
+        }
+        $target = $this->getUserByIdOrUuid($targetUserId, trim((string) ($data['user_uuid'] ?? '')));
+        if (! $target) {
+            $this->getResponse()->setStatusCode(422);
+
+            return new JsonModel(['ok' => false, 'error' => 'Debes seleccionar un usuario válido']);
+        }
+
+        $targetId = (int) $target['id'];
+        $this->dbWrite(
+            'INSERT IGNORE INTO evento_user (mod_evento_id, user_id, created_at, updated_at) VALUES (?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())',
+            [(int) $evento['id'], $targetId]
+        );
+        $this->registrarLogAcceso((int) $evento['id'], $actorId, 'ajustes_compartir_evento', [
+            'usuario_agregado_id' => $targetId,
+            'usuario_agregado_email' => $target['email'],
+        ]);
+
+        return new JsonModel([
+            'ok' => true,
+            'message' => 'Se otorgó acceso como co-administrador a ' . $target['name'],
+            'propietario' => $this->getPropietarioEvento((int) $evento['user_id']),
+            'miembros' => $this->getMiembrosEvento((int) $evento['id']),
+        ]);
+    }
+
+    public function quitarAccesoAction(): JsonModel
+    {
+        if (! $this->getRequest()->isPost()) {
+            $this->getResponse()->setStatusCode(405);
+
+            return new JsonModel(['ok' => false, 'error' => 'Método no permitido']);
+        }
+        $data = $this->extractPayload();
+        $eventoUuid = trim((string) ($data['evento_uuid'] ?? ''));
+        $targetUserId = (int) ($data['user_id'] ?? 0);
+        $identity = $this->auth->getIdentity() ?? [];
+        $actorId = (int) ($identity['id'] ?? 0);
+
+        $evento = $eventoUuid !== '' ? $this->getEvento($eventoUuid, $actorId) : null;
+        if (! $evento || ! ($this->esSuperAdmin($actorId) || (int) $evento['user_id'] === $actorId)) {
+            $this->getResponse()->setStatusCode(403);
+
+            return new JsonModel(['ok' => false, 'error' => 'Solo el propietario o SuperAdmin puede revocar accesos']);
+        }
+        if ($targetUserId <= 0) {
+            $this->getResponse()->setStatusCode(422);
+
+            return new JsonModel(['ok' => false, 'error' => 'Usuario requerido']);
+        }
+        if ((int) $evento['user_id'] === $targetUserId) {
+            $this->getResponse()->setStatusCode(422);
+
+            return new JsonModel(['ok' => false, 'error' => 'No puedes quitar al propietario principal; traspasa el torneo primero.']);
+        }
+
+        $this->dbWrite(
+            'DELETE FROM evento_user WHERE mod_evento_id = ? AND user_id = ?',
+            [(int) $evento['id'], $targetUserId]
+        );
+        $this->registrarLogAcceso((int) $evento['id'], $actorId, 'ajustes_quitar_acceso', [
+            'usuario_removido_id' => $targetUserId,
+        ]);
+
+        return new JsonModel([
+            'ok' => true,
+            'message' => 'Acceso revocado correctamente',
+            'propietario' => $this->getPropietarioEvento((int) $evento['user_id']),
+            'miembros' => $this->getMiembrosEvento((int) $evento['id']),
+        ]);
+    }
+
+    public function traspasarAction(): JsonModel
+    {
+        if (! $this->getRequest()->isPost()) {
+            $this->getResponse()->setStatusCode(405);
+
+            return new JsonModel(['ok' => false, 'error' => 'Método no permitido']);
+        }
+        $data = $this->extractPayload();
+        $eventoUuid = trim((string) ($data['evento_uuid'] ?? ''));
+        $targetUserId = (int) ($data['user_id'] ?? 0);
+        $mantenerAcceso = filter_var($data['mantener_acceso'] ?? true, FILTER_VALIDATE_BOOLEAN);
+        $identity = $this->auth->getIdentity() ?? [];
+        $actorId = (int) ($identity['id'] ?? 0);
+
+        $evento = $eventoUuid !== '' ? $this->getEvento($eventoUuid, $actorId) : null;
+        if (! $evento || ! ($this->esSuperAdmin($actorId) || (int) $evento['user_id'] === $actorId)) {
+            $this->getResponse()->setStatusCode(403);
+
+            return new JsonModel(['ok' => false, 'error' => 'Solo el propietario del torneo o SuperAdmin puede traspasarlo']);
+        }
+
+        $target = $this->getUserByIdOrUuid($targetUserId, trim((string) ($data['user_uuid'] ?? '')));
+        if (! $target) {
+            $this->getResponse()->setStatusCode(422);
+
+            return new JsonModel(['ok' => false, 'error' => 'Debes seleccionar un usuario destino válido']);
+        }
+
+        $nuevoOwnerId = (int) $target['id'];
+        $anteriorOwnerId = (int) $evento['user_id'];
+
+        $this->dbWrite(
+            'UPDATE mod_eventos SET user_id = ?, updated_at = UTC_TIMESTAMP() WHERE id = ?',
+            [$nuevoOwnerId, (int) $evento['id']]
+        );
+        $this->dbWrite(
+            'INSERT IGNORE INTO evento_user (mod_evento_id, user_id, created_at, updated_at) VALUES (?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())',
+            [(int) $evento['id'], $nuevoOwnerId]
+        );
+
+        if ($anteriorOwnerId !== $nuevoOwnerId) {
+            if ($mantenerAcceso) {
+                $this->dbWrite(
+                    'INSERT IGNORE INTO evento_user (mod_evento_id, user_id, created_at, updated_at) VALUES (?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())',
+                    [(int) $evento['id'], $anteriorOwnerId]
+                );
+            } else {
+                $this->dbWrite(
+                    'DELETE FROM evento_user WHERE mod_evento_id = ? AND user_id = ?',
+                    [(int) $evento['id'], $anteriorOwnerId]
+                );
+            }
+        }
+
+        $this->registrarLogAcceso((int) $evento['id'], $actorId, 'ajustes_traspaso_evento', [
+            'anterior_owner_id' => $anteriorOwnerId,
+            'nuevo_owner_id' => $nuevoOwnerId,
+            'nuevo_owner_email' => $target['email'],
+            'mantener_acceso_anterior' => $mantenerAcceso,
+        ]);
+
+        $perdioAcceso = (! $this->esSuperAdmin($actorId)) && ($actorId === $anteriorOwnerId) && ($nuevoOwnerId !== $actorId) && ! $mantenerAcceso;
+
+        return new JsonModel([
+            'ok' => true,
+            'message' => 'Torneo traspasado correctamente a ' . $target['name'] . ' (' . $target['email'] . ')',
+            'propietario' => $this->getPropietarioEvento($nuevoOwnerId),
+            'miembros' => $this->getMiembrosEvento((int) $evento['id']),
+            'perdio_acceso' => $perdioAcceso,
+        ]);
+    }
+
+    // =====================================================================
     //  HELPERS PRIVADOS
     // =====================================================================
+
+    private function extractPayload(): array
+    {
+        $post = $this->getRequest()->getPost()->toArray();
+        if (! empty($post)) {
+            return $post;
+        }
+        $json = json_decode((string) $this->getRequest()->getContent(), true);
+
+        return is_array($json) ? $json : [];
+    }
+
+    private function esSuperAdmin(int $userId): bool
+    {
+        if ($userId <= 0) {
+            return false;
+        }
+        $roles = $this->auth->getUserRoles($userId);
+
+        return ! empty(array_intersect(['dios', 'ceo'], $roles));
+    }
+
+    private function puedeGestionarEvento(array $evento, int $userId): bool
+    {
+        if ($userId <= 0) {
+            return false;
+        }
+        if ($this->esSuperAdmin($userId) || (int) ($evento['user_id'] ?? 0) === $userId) {
+            return true;
+        }
+        $row = $this->dbQuery(
+            'SELECT 1 FROM evento_user WHERE mod_evento_id = ? AND user_id = ? LIMIT 1',
+            [(int) $evento['id'], $userId]
+        );
+
+        return ! empty($row);
+    }
+
+    private function getUserByIdOrUuid(int $userId, string $userUuid = ''): ?array
+    {
+        if ($userId > 0) {
+            return $this->dbCurrent('SELECT id, uuid, name, email FROM users WHERE id = ? LIMIT 1', [$userId]);
+        }
+        if ($userUuid !== '') {
+            return $this->dbCurrent('SELECT id, uuid, name, email FROM users WHERE uuid = ? LIMIT 1', [$userUuid]);
+        }
+
+        return null;
+    }
+
+    private function getPropietarioEvento(int $userId): ?array
+    {
+        if ($userId <= 0) {
+            return null;
+        }
+
+        return $this->dbCurrent('SELECT id, uuid, name, email FROM users WHERE id = ? LIMIT 1', [$userId]);
+    }
+
+    private function getMiembrosEvento(int $eventoId): array
+    {
+        return $this->dbQuery(
+            'SELECT u.id, u.uuid, u.name, u.email
+               FROM evento_user eu
+               INNER JOIN users u ON u.id = eu.user_id
+              WHERE eu.mod_evento_id = ?
+              ORDER BY u.name ASC',
+            [$eventoId]
+        );
+    }
+
+    private function registrarLogAcceso(int $eventoId, int $actorId, string $accion, array $detalle): void
+    {
+        $this->dbWrite(
+            "INSERT INTO mod_logs (uuid, id_evento, accion, detalle, ip, seccion, user_id, user_agent, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, 'seccion_ajustes', ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())",
+            [
+                Uuid::uuid4()->toString(),
+                $eventoId,
+                $accion,
+                json_encode($detalle, JSON_UNESCAPED_UNICODE),
+                $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0',
+                $actorId ?: null,
+                substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? 'CLI'), 0, 250),
+            ]
+        );
+    }
+
+    private function getPdo(): \PDO
+    {
+        if (! $this->pdoSingleton) {
+            $this->pdoSingleton = $this->db->getDriver()->getConnection()->getResource();
+        }
+
+        return $this->pdoSingleton;
+    }
 
     private function getEvento(string $uuid, int $userId): ?array
     {
@@ -267,7 +663,7 @@ class AjustesController extends AbstractActionController
     private function getUltimoAjuste(int $eventoId): ?array
     {
         $result = $this->dbQuery(
-            'SELECT * FROM mod_gestion_ajustes WHERE evento_id = ? ORDER BY created_at DESC LIMIT 1',
+            'SELECT * FROM mod_gestion_ajustes WHERE evento_id = ? ORDER BY id DESC, created_at DESC LIMIT 1',
             [$eventoId]
         );
         $row = $result[0] ?? null;
@@ -275,15 +671,32 @@ class AjustesController extends AbstractActionController
         return $row ? (array) $row : null;
     }
 
-    private function getEventosPorUsuario(int $userId, string $deporte): array
+    private function getEventosPorUsuario(int $userId, string $deporte, bool $esSuperAdmin = false): array
     {
-        $result = $this->dbQuery(
-            'SELECT e.* FROM mod_eventos e
-             INNER JOIN evento_user eu ON eu.mod_evento_id = e.id
-             WHERE eu.user_id = ? AND e.deporte = ?
-             ORDER BY e.created_at DESC',
-            [$userId, $deporte]
-        );
+        if ($esSuperAdmin) {
+            $result = $this->dbQuery(
+                'SELECT DISTINCT e.*, u.name AS owner_name, u.email AS owner_email
+                   FROM mod_eventos e
+                   LEFT JOIN users u ON u.id = e.user_id
+                   LEFT JOIN evento_user eu ON eu.mod_evento_id = e.id AND eu.user_id = ?
+                  WHERE e.deporte = ?
+                  ORDER BY (CASE WHEN e.user_id = ? OR eu.user_id IS NOT NULL THEN 0 ELSE 1 END) ASC,
+                           e.created_at DESC,
+                           e.id DESC',
+                [$userId, $deporte, $userId]
+            );
+        } else {
+            $result = $this->dbQuery(
+                'SELECT DISTINCT e.*, u.name AS owner_name, u.email AS owner_email
+                   FROM mod_eventos e
+                   LEFT JOIN users u ON u.id = e.user_id
+                   LEFT JOIN evento_user eu ON eu.mod_evento_id = e.id AND eu.user_id = ?
+                  WHERE e.deporte = ? AND (e.user_id = ? OR eu.user_id IS NOT NULL)
+                  ORDER BY e.created_at DESC, e.id DESC',
+                [$userId, $deporte, $userId]
+            );
+        }
+
         $eventos = [];
         foreach ($result as $row) {
             $eventos[] = (array) $row;
