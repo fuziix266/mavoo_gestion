@@ -180,10 +180,7 @@ class AjustesController extends AbstractActionController
             $uuidPost = $newUuid;
 
             // Agregar al usuario como moderador del evento
-            $this->dbWrite(
-                'INSERT IGNORE INTO evento_user (mod_evento_id, user_id, created_at, updated_at) VALUES (?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())',
-                [(int) $evento['id'], $userId]
-            );
+            $this->agregarMiembroEvento((int) $evento['id'], $userId);
         }
 
         // Actualizar título del evento
@@ -414,10 +411,7 @@ class AjustesController extends AbstractActionController
         }
 
         $targetId = (int) $target['id'];
-        $this->dbWrite(
-            'INSERT IGNORE INTO evento_user (mod_evento_id, user_id, created_at, updated_at) VALUES (?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())',
-            [(int) $evento['id'], $targetId]
-        );
+        $this->agregarMiembroEvento((int) $evento['id'], $targetId);
         $this->registrarLogAcceso((int) $evento['id'], $actorId, 'ajustes_compartir_evento', [
             'usuario_agregado_id' => $targetId,
             'usuario_agregado_email' => $target['email'],
@@ -512,17 +506,11 @@ class AjustesController extends AbstractActionController
             'UPDATE mod_eventos SET user_id = ?, updated_at = UTC_TIMESTAMP() WHERE id = ?',
             [$nuevoOwnerId, (int) $evento['id']]
         );
-        $this->dbWrite(
-            'INSERT IGNORE INTO evento_user (mod_evento_id, user_id, created_at, updated_at) VALUES (?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())',
-            [(int) $evento['id'], $nuevoOwnerId]
-        );
+        $this->agregarMiembroEvento((int) $evento['id'], $nuevoOwnerId);
 
         if ($anteriorOwnerId !== $nuevoOwnerId) {
             if ($mantenerAcceso) {
-                $this->dbWrite(
-                    'INSERT IGNORE INTO evento_user (mod_evento_id, user_id, created_at, updated_at) VALUES (?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())',
-                    [(int) $evento['id'], $anteriorOwnerId]
-                );
+                $this->agregarMiembroEvento((int) $evento['id'], $anteriorOwnerId);
             } else {
                 $this->dbWrite(
                     'DELETE FROM evento_user WHERE mod_evento_id = ? AND user_id = ?',
@@ -611,10 +599,27 @@ class AjustesController extends AbstractActionController
         return $this->dbCurrent('SELECT id, uuid, name, email FROM users WHERE id = ? LIMIT 1', [$userId]);
     }
 
+    private function agregarMiembroEvento(int $eventoId, int $userId): void
+    {
+        if ($eventoId <= 0 || $userId <= 0) {
+            return;
+        }
+        $exists = $this->dbQuery(
+            'SELECT 1 FROM evento_user WHERE mod_evento_id = ? AND user_id = ? LIMIT 1',
+            [$eventoId, $userId]
+        );
+        if (empty($exists)) {
+            $this->dbWrite(
+                'INSERT INTO evento_user (mod_evento_id, user_id, created_at, updated_at) VALUES (?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())',
+                [$eventoId, $userId]
+            );
+        }
+    }
+
     private function getMiembrosEvento(int $eventoId): array
     {
         return $this->dbQuery(
-            'SELECT u.id, u.uuid, u.name, u.email
+            'SELECT DISTINCT u.id, u.uuid, u.name, u.email
                FROM evento_user eu
                INNER JOIN users u ON u.id = eu.user_id
               WHERE eu.mod_evento_id = ?
