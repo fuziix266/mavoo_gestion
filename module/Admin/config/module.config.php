@@ -93,10 +93,17 @@ return [
                 ],
             ],
             'admin.tutoriales' => [
-                'type' => Literal::class,
+                'type' => Segment::class,
                 'options' => [
-                    'route' => '/admin/tutoriales',
-                    'defaults' => ['controller' => Controller\IndexController::class, 'action' => 'tutoriales'],
+                    'route' => '/admin/tutoriales[/:slug]',
+                    'constraints' => [
+                        'slug' => '[a-z0-9\-]+',
+                    ],
+                    'defaults' => [
+                        'controller' => Controller\IndexController::class,
+                        'action' => 'tutoriales',
+                        'slug' => '',
+                    ],
                 ],
             ],
             'admin.ceo.usuarios' => [

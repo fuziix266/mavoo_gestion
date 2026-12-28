@@ -326,6 +326,12 @@ class GestionLaminasIntegrationTest extends TestCase
 
         $this->attachEvent($fixCtrl, ['deporte' => 'padel'], 'POST', [
             'evento_id' => $eventoId, 'categoria_id' => $catId, 'partido_idx' => 1,
+        ]);
+        $resIniciar = $fixCtrl->iniciarAction();
+        $this->assertTrue((bool) $resIniciar->getVariable('success'));
+
+        $this->attachEvent($fixCtrl, ['deporte' => 'padel'], 'POST', [
+            'evento_id' => $eventoId, 'categoria_id' => $catId, 'partido_idx' => 1,
             'ganador' => 'parejaA', 'sets' => json_encode([[6, 4], [6, 3]]),
         ]);
         $this->assertTrue($fixCtrl->resultadoAction()->getVariable('ok'));
@@ -405,6 +411,15 @@ class GestionLaminasIntegrationTest extends TestCase
         $createdUser = $resCreate->getVariable('user');
         $this->assertSame($testEmail, $createdUser['email']);
         $this->assertContains('admin_padel', $createdUser['roles']);
+
+        // Verificar ruta de tutoriales por slug válido e inválido
+        $this->attachEvent($adminWithAuth, ['slug' => 'crear-cuenta']);
+        $vmTut = $adminWithAuth->tutorialesAction();
+        $this->assertSame('crear-cuenta', $vmTut->getVariable('activeSlug'));
+
+        $this->attachEvent($adminWithAuth, ['slug' => 'no-existe']);
+        $vmTutInv = $adminWithAuth->tutorialesAction();
+        $this->assertSame('', $vmTutInv->getVariable('activeSlug'));
 
         // Verificar login con bcrypt y limpiar usuario temporal
         $this->assertTrue($auth->login($testEmail, 'claveSegura123'));

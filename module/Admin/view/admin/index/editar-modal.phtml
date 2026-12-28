@@ -14,12 +14,12 @@ $basePathTrim = rtrim((string)$this->basePath(), '/');
 ?>
 <div class="modal fade" id="modal-<?= (int)$user->id ?>" tabindex="100"
      aria-labelledby="modalLabel-<?= (int)$user->id ?>" aria-hidden="true">
-    <form method="POST"
-          action="<?= $this->url('admin.ceo.usuarios/update', ['user' => (int) $user->id]) ?>"
-          enctype="multipart/form-data">
-
-        <div class="modal-dialog modal-lg">
-            <div class="modal-content">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <form method="POST"
+                  action="<?= $this->url('admin.ceo.usuarios/update', ['user' => (int) $user->id]) ?>"
+                  enctype="multipart/form-data"
+                  style="display:flex;flex-direction:column;min-height:0;flex:1 1 auto;overflow:hidden;">
 
                 <div class="modal-header">
                     <h5 class="modal-title">Editar Usuario: <?= htmlspecialchars($user->name ?? '', ENT_QUOTES, 'UTF-8') ?></h5>
@@ -168,7 +168,7 @@ $basePathTrim = rtrim((string)$this->basePath(), '/');
                     <button type="submit" class="btn btn-primary">Guardar Cambios</button>
                 </div>
 
-            </div>
+            </form>
         </div>
-    </form>
+    </div>
 </div>

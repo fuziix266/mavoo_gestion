@@ -248,9 +248,23 @@ SQL;
 
     public function tutorialesAction()
     {
+        $slug = trim((string) ($this->params()->fromRoute('slug', '') ?: $this->params()->fromQuery('ver', '')));
+        $validSlugs = [
+            'crear-cuenta',
+            'editar-usuario',
+            'crear-torneo',
+            'categorias',
+            'nominas',
+            'fixture-ranking',
+        ];
+        if ($slug !== '' && ! in_array($slug, $validSlugs, true)) {
+            $slug = '';
+        }
+
         $viewModel = new ViewModel([
             'tituloCL' => 'Centro de Tutoriales para Administradores',
             'TITtituloCL' => 'Administrador',
+            'activeSlug' => $slug,
         ]);
         $viewModel->setTemplate('admin/index/tutoriales');
 

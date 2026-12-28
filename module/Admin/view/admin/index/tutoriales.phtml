@@ -1,138 +1,690 @@
 <?php
 /**
- * tutoriales.phtml - Centro de Tutoriales paso a paso (solo visible para Administradores, CEO y Dios)
+ * tutoriales.phtml - Centro de Tutoriales UI/UX interactivo para Administradores
+ *
+ * Soporta vista catálogo (/admin/tutoriales) y vista dedicada por pestaña / URL
+ * (/admin/tutoriales/:slug) con video demostrativo MP4 sincronizado a pasos,
+ * capturas clave ampliables y buscador instantáneo.
  */
 $base = rtrim((string) $this->basePath(), '/');
+$activeSlug = trim((string) ($this->activeSlug ?? ''));
+$baseTutUrl = $this->url('admin.tutoriales', ['slug' => '']);
+$baseTutUrl = rtrim($baseTutUrl, '/');
+
+$tutorials = [
+    [
+        'slug' => 'crear-cuenta',
+        'num' => 1,
+        'tab' => '1. Crear cuenta',
+        'badge' => 'Cuentas y Permisos',
+        'color' => '#2563EB',
+        'tint' => '#EFF6FF',
+        'icon' => 'ti-user-plus',
+        'duration' => '18 seg',
+        'title' => 'Cómo crear una cuenta nueva (Presidente, Admin o Moderador)',
+        'short' => 'Crea cuentas desde cero con correo, clave inicial y roles asignados en segundos.',
+        'keywords' => 'presidente usuario nuevo cuenta crear rol admin moderador dios fepachi',
+        'cta_label' => 'Ir a Crear nueva cuenta',
+        'cta_url' => $this->url('admin.ceo.usuarios') . '?nuevo=1',
+        'tip_type' => 'warning',
+        'tip_title' => '¡Error común que debes evitar!',
+        'tip_text' => 'Si entras al menú <strong>Dios → DIOS\'s</strong> o <strong>CEO → Administradores</strong> y presionas <em>"Añadir Perfil"</em>, esa lista <strong>solo busca personas que YA existen</strong> en la base de datos. Para crear a alguien nuevo (como al Presidente), usa siempre el botón <strong>Crear nueva cuenta</strong>.',
+        'video' => '01_crear_cuenta.mp4',
+        'poster' => '01_crear_cuenta_modal.png',
+        'steps' => [
+            [
+                'time' => 0.3,
+                'label' => 'Entra a Administrador → Usuarios Registrados',
+                'detail' => 'En la barra superior haz clic en <strong>Administrador</strong> y selecciona <strong>Usuarios Registrados</strong> (también disponible en <em>CEO → Usuarios</em>).',
+            ],
+            [
+                'time' => 3.3,
+                'label' => 'Haz clic en el botón azul "Crear nueva cuenta"',
+                'detail' => 'Lo verás arriba a la derecha de la tarjeta. <em>(Si entraste a Administradores, Moderadores, CEO\'s o DIOS\'s también aparece como botón verde junto a "Añadir Perfil").</em>',
+            ],
+            [
+                'time' => 5.0,
+                'label' => 'Completa Nombre, Correo, Contraseña inicial y RUT',
+                'detail' => 'Si dejas la contraseña vacía, el sistema usará <code>temporal1234</code> por defecto. También puedes agregar país y número de WhatsApp.',
+            ],
+            [
+                'time' => 11.8,
+                'label' => 'Marca los Roles y presiona "Crear cuenta"',
+                'detail' => 'Para directivos o administradores de pádel marca <code>admin</code>, <code>admin_padel</code> y <code>moderador_padel</code> (consulta la tabla de roles más abajo).',
+            ],
+            [
+                'time' => 16.0,
+                'label' => 'Comparte las credenciales para iniciar sesión',
+                'detail' => 'El usuario ya puede ingresar inmediatamente en <code>gestion.mavoo.fit/login</code> con el correo y contraseña definidos.',
+            ],
+        ],
+        'shots' => [
+            [
+                'img' => '01_crear_cuenta_menu.png',
+                'title' => 'Menú Administrador y botón azul "Crear nueva cuenta"',
+                'caption' => 'Ruta principal: Administrador → Usuarios Registrados → botón azul arriba a la derecha.',
+            ],
+            [
+                'img' => '01_crear_cuenta_modal.png',
+                'title' => 'Formulario de creación con roles marcados',
+                'caption' => 'Completa los datos obligatorios, marca los checkboxes de roles y confirma con "Crear cuenta".',
+            ],
+            [
+                'img' => '01_crear_cuenta_atajo.png',
+                'title' => 'Atajo verde desde Administradores, Moderadores, CEO o Dios',
+                'caption' => 'También puedes crear la cuenta directo desde esas vistas con el botón verde "Crear nueva cuenta".',
+            ],
+        ],
+        'extra_roles_table' => true,
+    ],
+    [
+        'slug' => 'editar-usuario',
+        'num' => 2,
+        'tab' => '2. Editar y roles',
+        'badge' => 'Cuentas Existentes',
+        'color' => '#0284C7',
+        'tint' => '#F0F9FF',
+        'icon' => 'ti-user-check',
+        'duration' => '12 seg',
+        'title' => 'Cómo editar un usuario existente, cambiar su clave o asignar roles',
+        'short' => 'Busca jugadores o directivos ya registrados para cambiarles contraseña, WhatsApp o permisos.',
+        'keywords' => 'editar usuario cambiar contraseña clave whatsapp roles permisos buscar rut fabian parolin',
+        'cta_label' => 'Ir a Usuarios Registrados',
+        'cta_url' => $this->url('admin.ceo.usuarios'),
+        'tip_type' => 'info',
+        'tip_title' => '¿Contraseña de jugadores cargados desde Excel?',
+        'tip_text' => 'Todos los jugadores importados desde el Excel FEPACHI tienen la clave temporal <code>temporal1234</code>. Si quieres asignarle una clave nueva a cualquiera de ellos, escribe la nueva contraseña en el campo <strong>Nueva contraseña (opcional)</strong> al editarlo.',
+        'video' => '02_editar_usuario.mp4',
+        'poster' => '02_editar_usuario_modal.png',
+        'steps' => [
+            [
+                'time' => 0.3,
+                'label' => 'Busca al usuario por nombre, correo o RUT',
+                'detail' => 'En <strong>Administrador → Usuarios Registrados</strong>, escribe en el buscador central. Puedes escribir nombre y apellido en cualquier orden o el RUT sin puntos ni guión.',
+            ],
+            [
+                'time' => 3.3,
+                'label' => 'Revisa su ficha y presiona "Editar Usuario"',
+                'detail' => 'Al seleccionarlo se despliega una vista previa de su ficha. Haz clic en el botón azul <strong>Editar Usuario</strong> al pie.',
+            ],
+            [
+                'time' => 4.8,
+                'label' => 'Actualiza contraseña, WhatsApp o Roles asignados',
+                'detail' => 'Cambia correo, RUT, agrega un WhatsApp nuevo, escribe una <strong>Nueva contraseña (opcional)</strong> o marca/desmarca casillas de rol.',
+            ],
+            [
+                'time' => 8.6,
+                'label' => 'Presiona "Guardar Cambios"',
+                'detail' => 'Los nuevos permisos y contraseña quedan activos al instante sin necesidad de que el administrador cierre sesión.',
+            ],
+        ],
+        'shots' => [
+            [
+                'img' => '02_editar_usuario_ficha.png',
+                'title' => 'Ficha previa del usuario seleccionado',
+                'caption' => 'Verifica sus datos actuales y haz clic en el botón azul "Editar Usuario".',
+            ],
+            [
+                'img' => '02_editar_usuario_modal.png',
+                'title' => 'Modal de edición con Nueva contraseña, WhatsApp y Roles',
+                'caption' => 'Todo editable desde un solo formulario; finaliza presionando "Guardar Cambios".',
+            ],
+        ],
+    ],
+    [
+        'slug' => 'crear-torneo',
+        'num' => 3,
+        'tab' => '3. Torneo y sedes',
+        'badge' => 'Configuración Base',
+        'color' => '#059669',
+        'tint' => '#ECFDF5',
+        'icon' => 'ti-trophy',
+        'duration' => '20 seg',
+        'title' => 'Cómo crear un torneo desde cero (Ajustes Generales y Sedes)',
+        'short' => 'Crea el evento deportivo, habilita sus 8 pestañas y configura los días, clubes y canchas.',
+        'keywords' => 'torneo nuevo crear evento ajustes sedes dias canchas bloques club horarios',
+        'cta_label' => 'Ir a Gestión de Torneos',
+        'cta_url' => $this->url('ligas.ajustes', ['deporte' => 'padel']),
+        'tip_type' => 'info',
+        'tip_title' => 'Orden recomendado para configurar un torneo',
+        'tip_text' => 'Sigue siempre las pestañas de izquierda a derecha: <strong>1. Ajustes → 2. Días y Sedes → 3. Categorías → 4. Nóminas → 5. Programación (Fixture) → 6. Ranking</strong>.',
+        'video' => '03_crear_torneo.mp4',
+        'poster' => '03_crear_torneo_ajustes.png',
+        'steps' => [
+            [
+                'time' => 0.3,
+                'label' => 'Abre Padel → Gestión de Torneos y llena Ajustes',
+                'detail' => 'Sin elegir un torneo previo, completa Nombre del evento, Dirección, Fecha de inicio, Modalidad, Duración por bloque y Valor de inscripción.',
+            ],
+            [
+                'time' => 3.9,
+                'label' => 'Presiona "Guardar Cambios" para crear el torneo',
+                'detail' => 'Al guardar, el sistema genera el torneo y desbloquea las <strong>8 pestañas</strong> de gestión arriba del formulario.',
+            ],
+            [
+                'time' => 5.3,
+                'label' => 'Pasa a "Días y Sedes" y agrega días del torneo',
+                'detail' => 'Si el club aún no está en la lista inferior, créalo con <strong>Agregar sede</strong>. Luego usa el botón azul <strong>Agregar día</strong> para definir horario de inicio y cierre.',
+            ],
+            [
+                'time' => 14.5,
+                'label' => 'Asigna sede y cantidad de canchas con el botón "+"',
+                'detail' => 'En la fila del día, presiona <strong>+</strong> bajo <em>Canchas por Sede</em>, elige el club y cuántas canchas usará. Revisa los <em>Bloques creados</em> a la derecha.',
+            ],
+        ],
+        'shots' => [
+            [
+                'img' => '03_crear_torneo_ajustes.png',
+                'title' => 'Ajustes Generales y barra de 8 pestañas habilitadas',
+                'caption' => 'Una vez guardado el torneo, el selector superior lo deja activo y habilita todas las pestañas.',
+            ],
+            [
+                'img' => '03_crear_torneo_sedes.png',
+                'title' => 'Días, asignación de canchas (+) y botón Habilitar horarios',
+                'caption' => 'Usa "+" para sumar canchas al día y "Habilitar" para definir horarios específicos si hace falta.',
+            ],
+        ],
+    ],
+    [
+        'slug' => 'categorias',
+        'num' => 4,
+        'tab' => '4. Categorías',
+        'badge' => 'Categorías y Reglas',
+        'color' => '#D97706',
+        'tint' => '#FFFBEB',
+        'icon' => 'ti-adjustments-horizontal',
+        'duration' => '9 seg',
+        'title' => 'Cómo agregar Categorías, definir límite y elegir Estructura',
+        'short' => 'Suma categorías al torneo, configura cupos ("A considerar") y define grupos + playoffs.',
+        'keywords' => 'categorias disponibles agregar limite a considerar estructura grupos playoff reglas',
+        'cta_label' => 'Ir a Categorías',
+        'cta_url' => $this->url('ligas.categorias', ['deporte' => 'padel']),
+        'tip_type' => 'warning',
+        'tip_title' => 'Diferencia entre la tabla superior y la tabla inferior',
+        'tip_text' => 'La <strong>tabla superior</strong> muestra las categorías que <em>juegan este torneo</em>. La <strong>tabla inferior ("Categorías disponibles")</strong> define qué categorías existen para tus torneos; si no ves una categoría en el selector de arriba, primero habilítala abajo.',
+        'video' => '04_categorias.mp4',
+        'poster' => '04_categorias_estructura.png',
+        'steps' => [
+            [
+                'time' => 0.3,
+                'label' => 'Presiona el botón azul "Agregar categoría" arriba',
+                'detail' => 'En la pestaña <strong>Categorías y Reglas</strong>, haz clic en <strong>Agregar categoría</strong> en la tabla superior.',
+            ],
+            [
+                'time' => 1.8,
+                'label' => 'Selecciona la categoría, Límite y "A considerar"',
+                'detail' => '<em>Límite</em> es el tope de inscripciones; <em>A considerar</em> define con cuántas parejas se calculará la estructura (ej. 4, 6, 8, 12, 16).',
+            ],
+            [
+                'time' => 3.8,
+                'label' => 'Elige la Estructura (lápiz) y guarda',
+                'detail' => 'Presiona el ícono verde de editar en la columna <strong>Estructura</strong>, selecciona el formato (<em>Solo Playoff</em>, <em>Fase + Playoff</em> o <em>Liga</em>) y haz clic en <strong>Guardar</strong>.',
+            ],
+        ],
+        'shots' => [
+            [
+                'img' => '04_categorias_estructura.png',
+                'title' => 'Modal para seleccionar la Estructura de grupos y playoffs',
+                'caption' => 'Elige entre eliminación directa o fase de grupos + playoff y guarda con el botón azul.',
+            ],
+            [
+                'img' => '04_categorias_vista.png',
+                'title' => 'Categoría configurada con Bloques requeridos actualizados',
+                'caption' => 'Desde "Mostrar" en la columna Reglas puedes revisar todos los cruces generados.',
+            ],
+        ],
+    ],
+    [
+        'slug' => 'nominas',
+        'num' => 5,
+        'tab' => '5. Nóminas y jugadores',
+        'badge' => 'Inscripciones',
+        'color' => '#7C3AED',
+        'tint' => '#F5F3FF',
+        'icon' => 'ti-users',
+        'duration' => '19 seg',
+        'title' => 'Cómo cargar Nóminas y registrar un jugador que NO sale en la base',
+        'short' => 'Inscribe parejas buscando por nombre o RUT, y crea al instante jugadores faltantes sin usar "Por Confirmar".',
+        'keywords' => 'nominas inscribir pareja jugador faltante no sale base registrar por confirmar rut',
+        'cta_label' => 'Ir a Nóminas',
+        'cta_url' => $this->url('ligas.nominas', ['deporte' => 'padel']),
+        'tip_type' => 'warning',
+        'tip_title' => 'Evita inscribir con "Por Confirmar"',
+        'tip_text' => 'Si un deportista aún no aparece al buscarlo en la pareja, no lo reemplaces por <em>"Por Confirmar"</em>: usa el botón azul <strong>Registrar Jugador</strong> arriba de las categorías para crearlo al instante y luego inscribirlo con sus datos reales.',
+        'video' => '05_nominas.mp4',
+        'poster' => '05_nominas_principal.png',
+        'steps' => [
+            [
+                'time' => 0.3,
+                'label' => 'Haz clic en "+ Inscribir" en la categoría',
+                'detail' => 'En la tarjeta de la categoría deseada, presiona el botón celeste <strong>+ Inscribir</strong> para abrir el buscador de pareja.',
+            ],
+            [
+                'time' => 1.8,
+                'label' => 'Busca a Usuario 1 y Usuario 2 por nombre o RUT',
+                'detail' => 'Puedes escribir nombre y apellido en cualquier orden o el RUT (con o sin puntos/guión). Selecciona ambos jugadores y presiona <strong>Confirmar</strong>.',
+            ],
+            [
+                'time' => 8.5,
+                'label' => '¿Falta un jugador? Usa el botón azul "Registrar Jugador"',
+                'detail' => 'Está justo arriba de las tarjetas de categorías. Al presionarlo se abre el formulario rápido de creación de deportista.',
+            ],
+            [
+                'time' => 10.1,
+                'label' => 'Completa los datos obligatorios y confirma',
+                'detail' => 'Ingresa Nombre, País, RUT/Documento, Teléfono, Correo electrónico, Fecha de nacimiento y Género. Presiona <strong>Confirmar</strong>.',
+            ],
+            [
+                'time' => 16.7,
+                'label' => 'Inscribe o actualiza la pareja en la nómina',
+                'detail' => 'El jugador nuevo ya queda disponible inmediatamente en el buscador para sumarlo a su pareja o editar una dupla con "Por Confirmar".',
+            ],
+        ],
+        'shots' => [
+            [
+                'img' => '05_nominas_principal.png',
+                'title' => 'Vista de Nóminas: botón "Registrar Jugador" e "+ Inscribir"',
+                'caption' => 'Arriba a la izquierda creas jugadores nuevos; en cada categoría inscribes parejas o las ordenas por ranking.',
+            ],
+            [
+                'img' => '05_nominas_registrar_modal.png',
+                'title' => 'Formulario "Registrar nuevo jugador" dentro de Nóminas',
+                'caption' => 'Crea la cuenta del jugador directamente sin perder tu trabajo en el torneo.',
+            ],
+        ],
+    ],
+    [
+        'slug' => 'fixture-ranking',
+        'num' => 6,
+        'tab' => '6. Fixture y ranking',
+        'badge' => 'Programación y Resultados',
+        'color' => '#E11D48',
+        'tint' => '#FFF1F2',
+        'icon' => 'ti-calendar-event',
+        'duration' => '13 seg',
+        'title' => 'Cómo programar el Fixture, cargar resultados / WO y ver el Ranking',
+        'short' => 'Ubica partidos automáticamente en canchas, inicia encuentros, registra marcadores o WO y revisa posiciones.',
+        'keywords' => 'fixture programacion grupos eliminatorias canchas iniciar partido resultado sets wo descalificar ranking',
+        'cta_label' => 'Ir a Programación (Fixture)',
+        'cta_url' => $this->url('ligas.fixture', ['deporte' => 'padel']),
+        'tip_type' => 'info',
+        'tip_title' => 'Primero Grupos, luego Eliminatorias',
+        'tip_text' => 'Usa el botón azul <strong>Programar fase de grupos</strong> para ubicar todos los partidos de grupos en tus canchas disponibles. Cuando terminen los grupos, usa <strong>Programar fase eliminatoria</strong> para los cruces de playoff.',
+        'video' => '06_fixture_ranking.mp4',
+        'poster' => '06_fixture_grilla.png',
+        'steps' => [
+            [
+                'time' => 0.3,
+                'label' => 'Presiona "Programar fase de grupos"',
+                'detail' => 'El sistema distribuye automáticamente los partidos en los horarios y canchas desbloqueadas de tus sedes (también puedes mover o agregar partidos manualmente).',
+            ],
+            [
+                'time' => 1.7,
+                'label' => 'Inicia el partido con el botón verde Play',
+                'detail' => 'Dentro de la tarjeta del partido en la grilla, haz clic en el ícono de <strong>Play verde</strong> para marcarlo como iniciado y habilitar el botón de resultado.',
+            ],
+            [
+                'time' => 3.3,
+                'label' => 'Haz clic en el check verde e ingresa sets o WO',
+                'detail' => 'Ingresa los games de cada set (ej. <code>6 - 4</code>, <code>6 - 3</code>) o marca <strong>WO</strong> / <strong>Descalificar</strong> si una pareja no se presentó, y presiona <strong>Guardar</strong>.',
+            ],
+            [
+                'time' => 10.2,
+                'label' => 'Revisa posiciones y puntos en "Ranking"',
+                'detail' => 'Entra a la pestaña <strong>Ranking</strong> para configurar tablas de puntaje, revisar posiciones finales o editar puntos manuales.',
+            ],
+        ],
+        'shots' => [
+            [
+                'img' => '06_fixture_grilla.png',
+                'title' => 'Grilla de canchas y horarios con botón Play verde',
+                'caption' => 'Presiona Play para iniciar el partido y habilitar la carga del marcador.',
+            ],
+            [
+                'img' => '06_fixture_resultado.png',
+                'title' => 'Modal "Registrar resultado" con marcador por sets y opciones WO',
+                'caption' => 'Carga los sets jugados o marca WO/Descalificar al pie del modal y guarda.',
+            ],
+        ],
+    ],
+];
+
+$tutorialsBySlug = [];
+$slugOrder = [];
+foreach ($tutorials as $t) {
+    $tutorialsBySlug[$t['slug']] = $t;
+    $slugOrder[] = $t['slug'];
+}
+if ($activeSlug !== '' && ! isset($tutorialsBySlug[$activeSlug])) {
+    $activeSlug = '';
+}
+
 $this->headTitle('Tutoriales para Administradores');
 ?>
 
 <style>
-.tut-hero {
-    background: linear-gradient(135deg, #0F172A 0%, #1E3A8A 60%, #2563EB 100%);
+.tut-shell {
+    max-width: 1220px;
+    margin: 0 auto;
+}
+.tut-topbar {
+    background: linear-gradient(135deg, #0F172A 0%, #1E3A8A 65%, #2563EB 100%);
     color: #fff;
     border-radius: 16px;
-    padding: 2rem 2.25rem;
-    margin-bottom: 1.75rem;
-    box-shadow: 0 10px 30px rgba(37, 99, 235, 0.18);
+    padding: 1.1rem 1.45rem;
+    margin-bottom: .95rem;
+    box-shadow: 0 10px 26px rgba(30, 58, 138, 0.15);
 }
-.tut-hero h2 { color: #fff; font-weight: 700; margin-bottom: .5rem; }
-.tut-hero p  { color: rgba(255,255,255,.88); margin-bottom: 0; font-size: 1rem; }
-
-.tut-index-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: 1rem;
-    margin-bottom: 2rem;
-}
-.tut-index-card {
-    display: flex;
-    align-items: flex-start;
-    gap: .85rem;
-    padding: 1rem 1.1rem;
-    background: #fff;
-    border: 1px solid #E2E8F0;
-    border-radius: 12px;
-    text-decoration: none;
-    color: #1E293B;
-    transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
-}
-.tut-index-card:hover {
-    transform: translateY(-2px);
-    border-color: #2563EB;
-    box-shadow: 0 8px 20px rgba(15, 23, 42, .08);
-    color: #1E293B;
-}
-.tut-index-num {
-    flex-shrink: 0;
-    width: 34px;
-    height: 34px;
-    border-radius: 10px;
-    background: #EFF6FF;
-    color: #1D4ED8;
+.tut-topbar h2 {
+    color: #fff;
     font-weight: 700;
+    font-size: 1.38rem;
+    margin-bottom: .2rem;
+}
+.tut-topbar p {
+    color: rgba(255, 255, 255, .86);
+    margin: 0;
+    font-size: .9rem;
+}
+.tut-search-wrap {
+    position: relative;
+    min-width: 260px;
+}
+.tut-search-wrap i {
+    position: absolute;
+    left: 14px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: #64748B;
+    font-size: 1rem;
+    pointer-events: none;
+}
+.tut-search-input {
+    background: rgba(255, 255, 255, .96) !important;
+    border: none !important;
+    border-radius: 999px !important;
+    padding: .6rem 1rem .6rem 2.45rem !important;
+    font-size: .9rem;
+    color: #0F172A;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, .12);
+    width: 100%;
+}
+.tut-search-input:focus {
+    outline: 3px solid rgba(147, 197, 253, .7);
+}
+
+/* Barra cómoda de pestañas */
+.tut-tabs-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .38rem;
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-radius: 14px;
+    padding: .42rem;
+    margin-bottom: 1.15rem;
+}
+.tut-tab-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: .38rem;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #475569;
+    font-weight: 600;
+    font-size: .81rem;
+    padding: .44rem .72rem;
+    border-radius: 10px;
+    cursor: pointer;
+    text-decoration: none;
+    transition: all .15s ease;
+    white-space: nowrap;
+}
+.tut-tab-btn:hover {
+    background: #FFFFFF;
+    color: #1E293B;
+    border-color: #CBD5E1;
+}
+.tut-tab-btn.active {
+    background: #2563EB;
+    color: #FFFFFF;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, .25);
+}
+
+/* Grid del Catálogo (Vista Principal) */
+.tut-hub-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+    gap: 1.35rem;
+}
+.tut-hub-card {
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 16px;
+    padding: 1.5rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, .04);
+}
+.tut-hub-card:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 14px 30px rgba(15, 23, 42, .08);
+    border-color: #93C5FD;
+}
+.tut-hub-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 13px;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: .95rem;
+    font-size: 1.45rem;
+    flex-shrink: 0;
 }
-.tut-section {
-    background: #fff;
-    border: 1px solid #E2E8F0;
-    border-radius: 16px;
-    padding: 1.75rem;
-    margin-bottom: 1.75rem;
-    scroll-margin-top: 120px;
-    box-shadow: 0 2px 10px rgba(15, 23, 42, .04);
-}
-.tut-section-header {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: center;
-    gap: 1rem;
-    border-bottom: 1px solid #E2E8F0;
-    padding-bottom: 1rem;
-    margin-bottom: 1.25rem;
-}
-.tut-badge {
+.tut-duration-pill {
     display: inline-flex;
     align-items: center;
-    gap: .4rem;
-    font-size: .78rem;
+    gap: .3rem;
+    font-size: .76rem;
+    font-weight: 700;
+    padding: .3rem .65rem;
+    border-radius: 999px;
+    background: #F1F5F9;
+    color: #334155;
+}
+.tut-hub-card h5 {
+    font-size: 1.07rem;
+    font-weight: 700;
+    color: #0F172A;
+    margin: .9rem 0 .45rem;
+    line-height: 1.35;
+}
+.tut-hub-card p {
+    color: #475569;
+    font-size: .9rem;
+    line-height: 1.5;
+    margin-bottom: 1.25rem;
+}
+
+/* Vista Dedicada por Tutorial */
+.tut-panel {
+    animation: tutFade .22s ease;
+}
+@keyframes tutFade {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+.tut-detail-header {
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 16px;
+    padding: 1.35rem 1.5rem;
+    margin-bottom: 1.25rem;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, .04);
+}
+.tut-badge-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    font-size: .76rem;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: .04em;
-    padding: .3rem .7rem;
+    padding: .3rem .75rem;
     border-radius: 999px;
-    background: #DBEAFE;
-    color: #1E40AF;
-    margin-bottom: .35rem;
 }
-.tut-steps {
-    list-style: none;
-    padding: 0;
-    margin: 0 0 1.25rem 0;
-    counter-reset: paso;
-}
-.tut-steps > li {
-    counter-increment: paso;
-    position: relative;
-    padding: .65rem .75rem .65rem 3rem;
-    margin-bottom: .6rem;
-    background: #F8FAFC;
-    border-radius: 10px;
-    border-left: 3px solid #2563EB;
-    font-size: .96rem;
+.tut-alert {
+    border-radius: 14px;
+    padding: 1rem 1.25rem;
+    margin-bottom: 1.25rem;
+    display: flex;
+    gap: .85rem;
+    align-items: flex-start;
+    font-size: .93rem;
     line-height: 1.5;
 }
-.tut-steps > li::before {
-    content: counter(paso);
-    position: absolute;
-    left: .75rem;
-    top: .65rem;
-    width: 24px;
-    height: 24px;
+.tut-alert-warning {
+    background: #FFFBEB;
+    border: 1px solid #FCD34D;
+    border-left: 5px solid #D97706;
+    color: #78350F;
+}
+.tut-alert-info {
+    background: #EFF6FF;
+    border: 1px solid #BFDBFE;
+    border-left: 5px solid #2563EB;
+    color: #1E3A8A;
+}
+
+/* Reproductor de Video */
+.tut-video-card {
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, .06);
+}
+.tut-video-stage {
+    background: #0F172A;
+    aspect-ratio: 16 / 9;
+    position: relative;
+}
+.tut-video-stage video {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: contain;
+    background: #0F172A;
+}
+.tut-video-toolbar {
+    padding: .85rem 1.1rem;
+    background: #F8FAFC;
+    border-top: 1px solid #E2E8F0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .6rem;
+}
+.tut-seek-btn {
+    border: 1px solid #CBD5E1;
+    background: #FFFFFF;
+    color: #334155;
+    font-size: .78rem;
+    font-weight: 600;
+    padding: .28rem .6rem;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all .15s ease;
+}
+.tut-seek-btn:hover,
+.tut-seek-btn.active {
+    background: #2563EB;
+    border-color: #2563EB;
+    color: #FFFFFF;
+}
+
+/* Checklist de Pasos Sincronizados */
+.tut-steps-card {
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 16px;
+    padding: 1.25rem;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, .05);
+}
+.tut-step-item {
+    display: flex;
+    gap: .85rem;
+    align-items: flex-start;
+    padding: .85rem .95rem;
+    border-radius: 12px;
+    border: 1px solid #E2E8F0;
+    background: #F8FAFC;
+    margin-bottom: .75rem;
+    cursor: pointer;
+    transition: all .16s ease;
+}
+.tut-step-item:last-child {
+    margin-bottom: 0;
+}
+.tut-step-item:hover {
+    border-color: #93C5FD;
+    background: #FFFFFF;
+}
+.tut-step-item.active {
+    border-color: #2563EB;
+    background: #EFF6FF;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, .1);
+}
+.tut-step-num {
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
     border-radius: 50%;
     background: #2563EB;
     color: #fff;
     font-weight: 700;
-    font-size: .82rem;
+    font-size: .85rem;
     display: flex;
     align-items: center;
     justify-content: center;
+    margin-top: 1px;
 }
-.tut-shot-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-    gap: 1.25rem;
-    margin-top: 1rem;
+.tut-step-time {
+    font-size: .74rem;
+    font-weight: 700;
+    color: #1D4ED8;
+    background: #DBEAFE;
+    padding: .15rem .5rem;
+    border-radius: 999px;
+    white-space: nowrap;
+}
+
+/* Galería de Capturas */
+.tut-gallery-card {
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 16px;
+    padding: 1.4rem;
+    margin-top: 1.5rem;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, .04);
 }
 .tut-figure {
     margin: 0;
-    background: #F8FAFC;
     border: 1px solid #CBD5E1;
     border-radius: 12px;
     overflow: hidden;
+    background: #F8FAFC;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+}
+.tut-figure-imgwrap {
+    position: relative;
+    overflow: hidden;
+    background: #E2E8F0;
 }
 .tut-figure img {
     width: 100%;
@@ -142,307 +694,345 @@ $this->headTitle('Tutoriales para Administradores');
     transition: transform .2s ease;
 }
 .tut-figure img:hover {
-    transform: scale(1.01);
+    transform: scale(1.015);
+}
+.tut-zoom-chip {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    background: rgba(15, 23, 42, .78);
+    color: #fff;
+    font-size: .75rem;
+    font-weight: 600;
+    padding: .25rem .6rem;
+    border-radius: 999px;
+    pointer-events: none;
 }
 .tut-figure figcaption {
-    padding: .75rem 1rem;
-    font-size: .86rem;
-    color: #334155;
+    padding: .9rem 1rem;
+    background: #FFFFFF;
     border-top: 1px solid #E2E8F0;
-    background: #fff;
+    flex: 1 1 auto;
 }
-.tut-tip {
-    background: #FEF3C7;
-    border: 1px solid #F59E0B;
-    border-left: 5px solid #D97706;
-    color: #78350F;
-    border-radius: 10px;
-    padding: 1rem 1.2rem;
-    margin-bottom: 1.25rem;
-}
-.tut-tip strong { color: #92400E; }
-.tut-info {
-    background: #EFF6FF;
-    border: 1px solid #93C5FD;
-    border-left: 5px solid #2563EB;
-    color: #1E3A8A;
-    border-radius: 10px;
-    padding: .9rem 1.15rem;
-    margin-top: 1rem;
+
+.tut-pager {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-top: 1.5rem;
 }
 </style>
 
 <div class="container-fluid">
-    <!-- Hero -->
-    <div class="tut-hero">
-        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
-            <div>
-                <span class="badge bg-light text-primary mb-2 px-3 py-2 fw-bold">
-                    <i class="ti ti-shield-lock me-1"></i> Solo Administradores
-                </span>
-                <h2><i class="ti ti-book-2 me-2"></i>Centro de Tutoriales — Mavoo Gestión</h2>
-                <p>Guía paso a paso con capturas reales para crear cuentas, asignar permisos y administrar torneos sin perderse.</p>
+    <div class="tut-shell">
+
+        <!-- Cabecera limpia y buscador -->
+        <div class="tut-topbar">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+                <div>
+                    <span class="badge bg-white text-primary mb-2 px-3 py-1 fw-bold">
+                        <i class="ti ti-shield-lock me-1"></i> Solo Administradores
+                    </span>
+                    <h2><i class="ti ti-video me-2"></i>Centro de Tutoriales — Mavoo Gestión</h2>
+                    <p>Elige un tema para ver su <strong>video paso a paso</strong>, capturas ampliables y atajos directos.</p>
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <div class="tut-search-wrap">
+                        <i class="ti ti-search"></i>
+                        <input type="search" id="tutSearchInput" class="tut-search-input" placeholder="Buscar ayuda (ej. presidente, torneo, jugador)..." aria-label="Buscar tutorial">
+                    </div>
+                    <a href="<?= $this->url('admin.ceo.usuarios') ?>?nuevo=1" class="btn btn-light text-primary fw-bold text-nowrap">
+                        <i class="ti ti-user-plus me-1"></i> Crear cuenta
+                    </a>
+                </div>
             </div>
-            <div class="d-flex flex-wrap gap-2">
-                <a href="<?= $this->url('admin.ceo.usuarios') ?>?nuevo=1" class="btn btn-success fw-semibold">
-                    <i class="ti ti-user-plus me-1"></i> Crear nueva cuenta ahora
+        </div>
+
+        <!-- Barra de pestañas / botones separados por tutorial -->
+        <div class="tut-tabs-bar" id="tutTabsBar" role="tablist" aria-label="Lista de tutoriales">
+            <a href="<?= htmlspecialchars($baseTutUrl, ENT_QUOTES, 'UTF-8') ?>"
+               class="tut-tab-btn <?= $activeSlug === '' ? 'active' : '' ?>"
+               data-tut-nav=""
+               role="tab" aria-selected="<?= $activeSlug === '' ? 'true' : 'false' ?>">
+                <i class="ti ti-layout-grid"></i> Todos (<?= count($tutorials) ?>)
+            </a>
+            <?php foreach ($tutorials as $t): $isAct = ($activeSlug === $t['slug']); ?>
+                <a href="<?= htmlspecialchars($baseTutUrl . '/' . $t['slug'], ENT_QUOTES, 'UTF-8') ?>"
+                   class="tut-tab-btn <?= $isAct ? 'active' : '' ?>"
+                   data-tut-nav="<?= htmlspecialchars($t['slug'], ENT_QUOTES, 'UTF-8') ?>"
+                   role="tab" aria-selected="<?= $isAct ? 'true' : 'false' ?>">
+                    <i class="ti <?= htmlspecialchars($t['icon'], ENT_QUOTES, 'UTF-8') ?>"></i>
+                    <?= htmlspecialchars($t['tab'], ENT_QUOTES, 'UTF-8') ?>
                 </a>
-                <a href="<?= $this->url('ligas.ajustes', ['deporte' => 'padel']) ?>" class="btn btn-light text-primary fw-semibold">
-                    <i class="ti ti-trophy me-1"></i> Ir a Torneos de Pádel
-                </a>
+            <?php endforeach; ?>
+        </div>
+
+        <!-- ================================================================
+             VISTA 0: CATÁLOGO LIMPIO DE TUTORIALES (sin amontonamiento)
+             ================================================================ -->
+        <div id="tutHubView" class="<?= $activeSlug !== '' ? 'd-none' : '' ?>">
+            <div class="tut-alert tut-alert-info d-flex justify-content-between align-items-center flex-wrap">
+                <div>
+                    <i class="ti ti-sparkles me-1"></i>
+                    <strong>¿Primera vez creando un Presidente o Administrador?</strong>
+                    Empieza por el <strong>Tutorial 1</strong> para crear su cuenta nueva con roles en 18 segundos.
+                </div>
+                <button type="button" class="btn btn-primary btn-sm fw-semibold" data-tut-open="crear-cuenta">
+                    Ver Tutorial 1 ahora <i class="ti ti-arrow-right ms-1"></i>
+                </button>
+            </div>
+
+            <div class="tut-hub-grid" id="tutHubGrid">
+                <?php foreach ($tutorials as $t): ?>
+                    <article class="tut-hub-card" data-tut-card data-keywords="<?= htmlspecialchars(mb_strtolower($t['title'] . ' ' . $t['short'] . ' ' . $t['keywords'], 'UTF-8'), ENT_QUOTES, 'UTF-8') ?>">
+                        <div>
+                            <div class="d-flex justify-content-between align-items-start gap-2">
+                                <div class="tut-hub-icon" style="background: <?= $t['tint'] ?>; color: <?= $t['color'] ?>;">
+                                    <i class="ti <?= htmlspecialchars($t['icon'], ENT_QUOTES, 'UTF-8') ?>"></i>
+                                </div>
+                                <span class="tut-duration-pill">
+                                    <i class="ti ti-player-play text-primary"></i> Video · <?= htmlspecialchars($t['duration'], ENT_QUOTES, 'UTF-8') ?>
+                                </span>
+                            </div>
+                            <h5><?= $t['num'] ?>. <?= htmlspecialchars($t['title'], ENT_QUOTES, 'UTF-8') ?></h5>
+                            <p><?= htmlspecialchars($t['short'], ENT_QUOTES, 'UTF-8') ?></p>
+                        </div>
+                        <div class="d-flex align-items-center justify-content-between gap-2 pt-2 border-top">
+                            <span class="small text-muted fw-semibold"><?= count($t['steps']) ?> pasos · <?= count($t['shots']) ?> capturas</span>
+                            <a href="<?= htmlspecialchars($baseTutUrl . '/' . $t['slug'], ENT_QUOTES, 'UTF-8') ?>"
+                               class="btn btn-sm btn-outline-primary fw-semibold"
+                               data-tut-nav="<?= htmlspecialchars($t['slug'], ENT_QUOTES, 'UTF-8') ?>">
+                                Abrir tutorial <i class="ti ti-arrow-right ms-1"></i>
+                            </a>
+                        </div>
+                    </article>
+                <?php endforeach; ?>
+            </div>
+
+            <div id="tutNoResults" class="alert alert-light border text-center py-4 d-none mt-3">
+                <i class="ti ti-search-off fs-3 text-muted d-block mb-1"></i>
+                No encontramos tutoriales que coincidan con esa búsqueda.
+                <button type="button" class="btn btn-link btn-sm" id="tutClearSearch">Mostrar todos</button>
             </div>
         </div>
+
+        <!-- ================================================================
+             VISTAS DEDICADAS POR TUTORIAL (1 solo tutorial visible por vez)
+             ================================================================ -->
+        <?php foreach ($tutorials as $idx => $t):
+            $isActivePanel = ($activeSlug === $t['slug']);
+            $prevTut = $idx > 0 ? $tutorials[$idx - 1] : null;
+            $nextTut = $idx < count($tutorials) - 1 ? $tutorials[$idx + 1] : null;
+        ?>
+            <section id="tutPanel-<?= htmlspecialchars($t['slug'], ENT_QUOTES, 'UTF-8') ?>"
+                     class="tut-panel <?= $isActivePanel ? '' : 'd-none' ?>"
+                     data-tut-panel="<?= htmlspecialchars($t['slug'], ENT_QUOTES, 'UTF-8') ?>">
+
+                <!-- Encabezado del tutorial -->
+                <div class="tut-detail-header">
+                    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+                        <div>
+                            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                                <button type="button" class="btn btn-sm btn-outline-secondary" data-tut-open="">
+                                    <i class="ti ti-arrow-left me-1"></i> Todos los tutoriales
+                                </button>
+                                <span class="tut-badge-pill" style="background: <?= $t['tint'] ?>; color: <?= $t['color'] ?>;">
+                                    <i class="ti <?= htmlspecialchars($t['icon'], ENT_QUOTES, 'UTF-8') ?>"></i>
+                                    Tutorial <?= $t['num'] ?> de <?= count($tutorials) ?> · <?= htmlspecialchars($t['badge'], ENT_QUOTES, 'UTF-8') ?>
+                                </span>
+                                <span class="tut-duration-pill">
+                                    <i class="ti ti-video"></i> <?= htmlspecialchars($t['duration'], ENT_QUOTES, 'UTF-8') ?>
+                                </span>
+                            </div>
+                            <h3 class="mb-1 fw-bold text-dark"><?= htmlspecialchars($t['title'], ENT_QUOTES, 'UTF-8') ?></h3>
+                            <p class="text-muted mb-0"><?= htmlspecialchars($t['short'], ENT_QUOTES, 'UTF-8') ?></p>
+                        </div>
+
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="btn btn-outline-secondary btn-sm btn-copy-tut-link"
+                                    data-copy-slug="<?= htmlspecialchars($t['slug'], ENT_QUOTES, 'UTF-8') ?>">
+                                <i class="ti ti-link me-1"></i> Copiar enlace
+                            </button>
+                            <a href="<?= htmlspecialchars($t['cta_url'], ENT_QUOTES, 'UTF-8') ?>" class="btn btn-primary btn-sm fw-semibold">
+                                <i class="ti ti-external-link me-1"></i> <?= htmlspecialchars($t['cta_label'], ENT_QUOTES, 'UTF-8') ?>
+                            </a>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Alerta clave si aplica -->
+                <?php if (! empty($t['tip_text'])): ?>
+                    <div class="tut-alert <?= $t['tip_type'] === 'warning' ? 'tut-alert-warning' : 'tut-alert-info' ?>">
+                        <i class="ti <?= $t['tip_type'] === 'warning' ? 'ti-alert-triangle' : 'ti-info-circle' ?> fs-4 flex-shrink-0 mt-1"></i>
+                        <div>
+                            <div class="fw-bold mb-1"><?= htmlspecialchars($t['tip_title'], ENT_QUOTES, 'UTF-8') ?></div>
+                            <div><?= $t['tip_text'] ?></div>
+                        </div>
+                    </div>
+                <?php endif; ?>
+
+                <!-- Área principal: Video HD (7 cols) + Pasos interactivos sincronizados (5 cols) -->
+                <div class="row g-4 align-items-start">
+                    <div class="col-xl-7">
+                        <div class="tut-video-card">
+                            <div class="tut-video-stage">
+                                <video class="tut-video-el"
+                                       controls
+                                       playsinline
+                                       preload="none"
+                                       poster="<?= htmlspecialchars($base . '/assets/img/tutoriales/' . $t['poster'], ENT_QUOTES, 'UTF-8') ?>"
+                                       <?php if ($isActivePanel): ?>
+                                           src="<?= htmlspecialchars($base . '/assets/videos/tutoriales/' . $t['video'], ENT_QUOTES, 'UTF-8') ?>"
+                                       <?php endif; ?>
+                                       data-video-src="<?= htmlspecialchars($base . '/assets/videos/tutoriales/' . $t['video'], ENT_QUOTES, 'UTF-8') ?>">
+                                </video>
+                            </div>
+                            <div class="tut-video-toolbar">
+                                <div class="d-flex flex-wrap align-items-center gap-1">
+                                    <span class="small fw-bold text-muted me-1"><i class="ti ti-clock-play"></i> Saltar a:</span>
+                                    <?php foreach ($t['steps'] as $sIdx => $st):
+                                        $secs = (int) floor((float) $st['time']);
+                                        $mmss = sprintf('%d:%02d', intdiv($secs, 60), $secs % 60);
+                                    ?>
+                                        <button type="button"
+                                                class="tut-seek-btn <?= $sIdx === 0 ? 'active' : '' ?>"
+                                                data-seek-time="<?= htmlspecialchars((string) $st['time'], ENT_QUOTES, 'UTF-8') ?>"
+                                                data-step-idx="<?= $sIdx ?>">
+                                            <?= $mmss ?> · Paso <?= $sIdx + 1 ?>
+                                        </button>
+                                    <?php endforeach; ?>
+                                </div>
+                                <button type="button" class="btn btn-sm btn-outline-primary py-1 px-2 btn-replay-tut" title="Reiniciar video">
+                                    <i class="ti ti-rotate-clockwise me-1"></i> Repetir
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-xl-5">
+                        <div class="tut-steps-card">
+                            <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                                <h6 class="mb-0 fw-bold text-dark"><i class="ti ti-list-check me-1 text-primary"></i> Pasos del proceso</h6>
+                                <small class="text-muted">Haz clic en un paso para verlo en el video</small>
+                            </div>
+                            <?php foreach ($t['steps'] as $sIdx => $st):
+                                $secs = (int) floor((float) $st['time']);
+                                $mmss = sprintf('%d:%02d', intdiv($secs, 60), $secs % 60);
+                            ?>
+                                <div class="tut-step-item <?= $sIdx === 0 ? 'active' : '' ?>"
+                                     data-seek-time="<?= htmlspecialchars((string) $st['time'], ENT_QUOTES, 'UTF-8') ?>"
+                                     data-step-idx="<?= $sIdx ?>"
+                                     role="button" tabindex="0">
+                                    <span class="tut-step-num"><?= $sIdx + 1 ?></span>
+                                    <div class="flex-grow-1">
+                                        <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                                            <span class="fw-bold text-dark"><?= htmlspecialchars($st['label'], ENT_QUOTES, 'UTF-8') ?></span>
+                                            <span class="tut-step-time"><i class="ti ti-player-play"></i> <?= $mmss ?></span>
+                                        </div>
+                                        <div class="small text-secondary"><?= $st['detail'] ?></div>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tabla de roles solo en Tutorial 1 -->
+                <?php if (! empty($t['extra_roles_table'])): ?>
+                    <div class="tut-gallery-card">
+                        <h5 class="fw-bold mb-3"><i class="ti ti-shield-check text-primary me-2"></i>Qué rol marcar según la persona</h5>
+                        <div class="table-responsive">
+                            <table class="table table-bordered table-sm align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th style="width: 24%;">Rol</th>
+                                        <th>Qué permite hacer</th>
+                                        <th style="width: 30%;">¿Para quién usarlo?</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td><span class="badge bg-primary">admin</span> / <span class="badge bg-dark">ceo</span></td>
+                                        <td>Accede al panel de administración, usuarios, estadísticas y accesos.</td>
+                                        <td>Presidente, directivos y administradores generales.</td>
+                                    </tr>
+                                    <tr>
+                                        <td><span class="badge bg-info text-dark">admin_padel</span> / <span class="badge bg-info text-dark">moderador_padel</span></td>
+                                        <td>Crea y gestiona torneos de Pádel (Ajustes, Sedes, Categorías, Nóminas, Fixture, Ranking).</td>
+                                        <td>Organizadores y moderadores de torneos de Pádel.</td>
+                                    </tr>
+                                    <tr>
+                                        <td><span class="badge bg-secondary">jugador</span></td>
+                                        <td>Solo ve su carrera deportiva e inscripciones (sin acceso al panel admin).</td>
+                                        <td>Deportistas que únicamente compiten.</td>
+                                    </tr>
+                                    <tr>
+                                        <td><span class="badge bg-danger">dios</span></td>
+                                        <td>Control técnico completo del sistema (solo visible por otro usuario <code>dios</code>).</td>
+                                        <td>Soporte técnico / dueños del sistema.</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                <?php endif; ?>
+
+                <!-- Galería limpia de capturas clave (máx 2 por fila) -->
+                <div class="tut-gallery-card">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h5 class="mb-0 fw-bold"><i class="ti ti-photo text-primary me-2"></i>Capturas de referencia paso a paso</h5>
+                        <small class="text-muted">Haz clic en cualquier captura para verla en grande</small>
+                    </div>
+                    <div class="row g-3">
+                        <?php foreach ($t['shots'] as $sh): ?>
+                            <div class="col-md-6">
+                                <figure class="tut-figure">
+                                    <div class="tut-figure-imgwrap">
+                                        <img src="<?= htmlspecialchars($base . '/assets/img/tutoriales/' . $sh['img'], ENT_QUOTES, 'UTF-8') ?>"
+                                             alt="<?= htmlspecialchars($sh['title'], ENT_QUOTES, 'UTF-8') ?>"
+                                             class="tut-zoomable">
+                                        <span class="tut-zoom-chip"><i class="ti ti-zoom-in"></i> Ampliar</span>
+                                    </div>
+                                    <figcaption>
+                                        <div class="fw-bold text-dark mb-1"><?= htmlspecialchars($sh['title'], ENT_QUOTES, 'UTF-8') ?></div>
+                                        <div class="small text-secondary"><?= htmlspecialchars($sh['caption'], ENT_QUOTES, 'UTF-8') ?></div>
+                                    </figcaption>
+                                </figure>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+
+                <!-- Paginación Anterior / Siguiente -->
+                <div class="tut-pager">
+                    <?php if ($prevTut): ?>
+                        <button type="button" class="btn btn-outline-secondary" data-tut-open="<?= htmlspecialchars($prevTut['slug'], ENT_QUOTES, 'UTF-8') ?>">
+                            <i class="ti ti-arrow-left me-1"></i> Anterior: <?= htmlspecialchars($prevTut['tab'], ENT_QUOTES, 'UTF-8') ?>
+                        </button>
+                    <?php else: ?>
+                        <div></div>
+                    <?php endif; ?>
+
+                    <?php if ($nextTut): ?>
+                        <button type="button" class="btn btn-primary" data-tut-open="<?= htmlspecialchars($nextTut['slug'], ENT_QUOTES, 'UTF-8') ?>">
+                            Siguiente: <?= htmlspecialchars($nextTut['tab'], ENT_QUOTES, 'UTF-8') ?> <i class="ti ti-arrow-right ms-1"></i>
+                        </button>
+                    <?php endif; ?>
+                </div>
+            </section>
+        <?php endforeach; ?>
+
     </div>
-
-    <!-- Índice rápido -->
-    <div class="tut-index-grid">
-        <a href="#tut-crear-cuenta" class="tut-index-card">
-            <span class="tut-index-num">1</span>
-            <div>
-                <div class="fw-bold">Crear cuenta nueva</div>
-                <small class="text-muted">Presidente, Admin, Moderador o Jugador</small>
-            </div>
-        </a>
-        <a href="#tut-editar-roles" class="tut-index-card">
-            <span class="tut-index-num">2</span>
-            <div>
-                <div class="fw-bold">Editar usuario y roles</div>
-                <small class="text-muted">Cambiar permisos, clave o WhatsApp</small>
-            </div>
-        </a>
-        <a href="#tut-crear-torneo" class="tut-index-card">
-            <span class="tut-index-num">3</span>
-            <div>
-                <div class="fw-bold">Crear y configurar torneo</div>
-                <small class="text-muted">Ajustes, Sedes y Categorías</small>
-            </div>
-        </a>
-        <a href="#tut-nominas" class="tut-index-card">
-            <span class="tut-index-num">4</span>
-            <div>
-                <div class="fw-bold">Nóminas y jugador faltante</div>
-                <small class="text-muted">Buscar por nombre/RUT y registrar nuevo</small>
-            </div>
-        </a>
-        <a href="#tut-fixture" class="tut-index-card">
-            <span class="tut-index-num">5</span>
-            <div>
-                <div class="fw-bold">Fixture, resultados y Ranking</div>
-                <small class="text-muted">Grupos, canchas, WO y puntaje</small>
-            </div>
-        </a>
-    </div>
-
-    <!-- ================================================================
-         TUTORIAL 1: CREAR CUENTA NUEVA (PRESIDENTE / ADMIN / MODERADOR)
-         ================================================================ -->
-    <section id="tut-crear-cuenta" class="tut-section">
-        <div class="tut-section-header">
-            <div>
-                <span class="tut-badge"><i class="ti ti-user-plus"></i> Tutorial 1</span>
-                <h4 class="mb-0">Cómo crear una cuenta nueva (ej: Presidente, Administrador o Moderador)</h4>
-            </div>
-            <a href="<?= $this->url('admin.ceo.usuarios') ?>?nuevo=1" class="btn btn-success btn-sm">
-                <i class="ti ti-external-link me-1"></i> Abrir formulario de nueva cuenta
-            </a>
-        </div>
-
-        <div class="tut-tip">
-            <i class="ti ti-alert-triangle me-1"></i>
-            <strong>¡Importante! Error común:</strong> Si entras al menú <strong>Dios → DIOS's</strong> o <strong>CEO → Administradores</strong> y presionas <em>"Añadir Perfil"</em>, esa lista <strong>solo busca personas que YA tienen cuenta</strong> en la base de datos. Si la persona es nueva (por ejemplo, el Presidente), primero debes <strong>crear su cuenta nueva</strong> siguiendo los pasos de abajo.
-        </div>
-
-        <ol class="tut-steps">
-            <li>En la barra de menú superior, haz clic en <strong>Administrador</strong> y luego en <strong>Usuarios Registrados</strong> (también puedes entrar por <strong>CEO → Usuarios</strong>).</li>
-            <li>Arriba a la derecha del cuadro, haz clic en el botón verde <strong>+ Crear nueva cuenta</strong>. <em>(Si entraste a Administradores, Moderadores, CEO's o DIOS's, también verás ese mismo botón verde <strong>+ Crear nueva cuenta</strong> arriba a la izquierda).</em></li>
-            <li>Completa los datos obligatorios: <strong>Nombre completo</strong>, <strong>Correo electrónico</strong> y <strong>Contraseña</strong> (si la dejas en blanco, el sistema asigna <code>temporal1234</code>). Opcionalmente agrega País, RUT/Documento y WhatsApp.</li>
-            <li>En la sección <strong>Roles a asignar</strong>, marca las casillas de los permisos que tendrá la persona (ver tabla abajo) y haz clic en <strong>Guardar / Crear cuenta</strong>.</li>
-            <li>¡Listo! La persona ya puede iniciar sesión en <code>gestion.mavoo.fit/login</code> con el correo y contraseña que creaste.</li>
-        </ol>
-
-        <div class="table-responsive mb-3">
-            <table class="table table-bordered table-sm align-middle mb-0">
-                <thead class="table-light">
-                    <tr>
-                        <th style="width: 22%;">Rol</th>
-                        <th>Qué puede hacer la persona</th>
-                        <th style="width: 28%;">¿Cuándo marcarlo?</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <tr>
-                        <td><span class="badge bg-primary">admin</span> / <span class="badge bg-dark">ceo</span></td>
-                        <td>Accede al panel de administración, usuarios, estadísticas y permisos.</td>
-                        <td>Presidente, directivos y administradores generales.</td>
-                    </tr>
-                    <tr>
-                        <td><span class="badge bg-info text-dark">admin_padel</span> / <span class="badge bg-info text-dark">moderador_padel</span></td>
-                        <td>Crea y edita torneos de Pádel (Ajustes, Sedes, Categorías, Nóminas, Fixture, Ranking).</td>
-                        <td>Cualquier persona que gestione torneos de Pádel.</td>
-                    </tr>
-                    <tr>
-                        <td><span class="badge bg-secondary">jugador</span></td>
-                        <td>Solo ve su perfil de jugador y sus torneos inscritos (sin acceso a paneles de administración).</td>
-                        <td>Deportistas que solo juegan.</td>
-                    </tr>
-                    <tr>
-                        <td><span class="badge bg-danger">dios</span></td>
-                        <td>Acceso técnico total al sistema (solo visible y asignable por otro usuario <code>dios</code>).</td>
-                        <td>Solo soporte técnico / dueños del sistema.</td>
-                    </tr>
-                </tbody>
-            </table>
-        </div>
-
-        <div class="tut-shot-grid">
-            <figure class="tut-figure">
-                <img src="<?= $base ?>/assets/img/tutoriales/01_menu_crear_cuenta.png" alt="Menú Administrador y botón Crear nueva cuenta" class="tut-zoomable">
-                <figcaption><strong>Paso 1 y 2:</strong> Menú <em>Administrador → Usuarios Registrados</em> y botón <strong>+ Crear nueva cuenta</strong> (resaltado en rojo).</figcaption>
-            </figure>
-            <figure class="tut-figure">
-                <img src="<?= $base ?>/assets/img/tutoriales/02_modal_crear_cuenta.png" alt="Formulario Crear nueva cuenta" class="tut-zoomable">
-                <figcaption><strong>Paso 3 y 4:</strong> Completa nombre, correo, contraseña y marca los roles (ej. <code>admin</code>, <code>admin_padel</code>, <code>moderador_padel</code>).</figcaption>
-            </figure>
-            <figure class="tut-figure">
-                <img src="<?= $base ?>/assets/img/tutoriales/03_administradores_crear_cuenta.png" alt="Botón Crear nueva cuenta en Administradores" class="tut-zoomable">
-                <figcaption><strong>Atajo directo:</strong> Desde <em>Administradores</em>, <em>Moderadores</em>, <em>CEO's</em> o <em>DIOS's</em> también tienes el botón verde <strong>Crear nueva cuenta</strong>.</figcaption>
-            </figure>
-        </div>
-    </section>
-
-    <!-- ================================================================
-         TUTORIAL 2: EDITAR USUARIO EXISTENTE Y ASIGNAR ROLES
-         ================================================================ -->
-    <section id="tut-editar-roles" class="tut-section">
-        <div class="tut-section-header">
-            <div>
-                <span class="tut-badge"><i class="ti ti-user-edit"></i> Tutorial 2</span>
-                <h4 class="mb-0">Cómo editar un usuario existente o cambiarle sus roles / WhatsApp</h4>
-            </div>
-            <a href="<?= $this->url('admin.ceo.usuarios') ?>" class="btn btn-outline-primary btn-sm">
-                <i class="ti ti-search me-1"></i> Ir a Usuarios Registrados
-            </a>
-        </div>
-
-        <ol class="tut-steps">
-            <li>Entra a <strong>Administrador → Usuarios Registrados</strong>.</li>
-            <li>En el buscador <strong>Seleccionar Usuario</strong>, escribe el nombre, apellido (en cualquier orden), correo o <strong>RUT</strong> de la persona.</li>
-            <li>Al seleccionarlo aparecerán sus datos en pantalla. Haz clic en el botón azul <strong>Editar</strong> al final de la ficha.</li>
-            <li>En el modal de edición puedes corregir su nombre, correo, RUT, agregar un nuevo número de <strong>WhatsApp</strong> y marcar o desmarcar sus <strong>Roles asignados</strong>.</li>
-            <li>Presiona <strong>Guardar cambios</strong>.</li>
-        </ol>
-
-        <div class="tut-info">
-            <i class="ti ti-info-circle me-1"></i>
-            <strong>¿Olvidó su contraseña un jugador importado del Excel?</strong> Todos los jugadores importados desde el Excel FEPACHI tienen la contraseña temporal <code>temporal1234</code> y correo con formato <code>primernombre.primerapellido@mavoo.fit</code>.
-        </div>
-    </section>
-
-    <!-- ================================================================
-         TUTORIAL 3: CREAR Y CONFIGURAR UN TORNEO
-         ================================================================ -->
-    <section id="tut-crear-torneo" class="tut-section">
-        <div class="tut-section-header">
-            <div>
-                <span class="tut-badge"><i class="ti ti-trophy"></i> Tutorial 3</span>
-                <h4 class="mb-0">Cómo crear y configurar un Torneo (Ajustes → Sedes → Categorías)</h4>
-            </div>
-            <a href="<?= $this->url('ligas.ajustes', ['deporte' => 'padel']) ?>" class="btn btn-outline-primary btn-sm">
-                <i class="ti ti-external-link me-1"></i> Ir a Gestión de Torneos
-            </a>
-        </div>
-
-        <ol class="tut-steps">
-            <li>En el menú superior haz clic en <strong>Padel → Gestión de Torneos</strong>. Para crear un torneo nuevo, llena los campos de <strong>Ajustes</strong> (nombre del evento, modalidad Dobles/Singles, fechas, dirección, valor) y presiona <strong>Guardar</strong>.</li>
-            <li>Una vez creado, usa la barra de <strong>8 pestañas</strong> en orden de izquierda a derecha: <strong>Ajustes → Sedes → Categorías → Nóminas → Fixture → Ranking → Notificaciones → Logs</strong>.</li>
-            <li>En <strong>Sedes</strong>, selecciona los días del torneo, agrega el club/sede, indica cuántas canchas tiene y los bloques horarios. El sistema calculará los <em>Bloques creados</em>.</li>
-            <li>En <strong>Categorías</strong>, primero revisa la tabla inferior <em>Categorías disponibles</em> (si te falta una categoría del deporte, agrégala ahí con <strong>Agregar categoría</strong>). Luego, en la tabla superior, haz clic en <strong>Agregar categoría</strong> para sumarla al torneo, definir su límite, cantidad <em>A considerar</em> y elegir su <strong>Estructura</strong> (grupos + playoffs).</li>
-        </ol>
-
-        <div class="tut-shot-grid">
-            <figure class="tut-figure">
-                <img src="<?= $base ?>/assets/img/tutoriales/04_torneo_ajustes.png" alt="Pantalla Ajustes y pestañas del torneo" class="tut-zoomable">
-                <figcaption><strong>Ajustes y barra de navegación:</strong> Desde aquí eliges el torneo activo y te mueves por las 8 pestañas.</figcaption>
-            </figure>
-            <figure class="tut-figure">
-                <img src="<?= $base ?>/assets/img/tutoriales/05_torneo_categorias.png" alt="Pantalla Categorías del torneo" class="tut-zoomable">
-                <figcaption><strong>Categorías:</strong> Arriba las categorías del torneo (con inscritos, límite, estructura y reglas); abajo las categorías habilitadas para elegir.</figcaption>
-            </figure>
-        </div>
-    </section>
-
-    <!-- ================================================================
-         TUTORIAL 4: NÓMINAS Y REGISTRAR JUGADOR FALTANTE
-         ================================================================ -->
-    <section id="tut-nominas" class="tut-section">
-        <div class="tut-section-header">
-            <div>
-                <span class="tut-badge"><i class="ti ti-users"></i> Tutorial 4</span>
-                <h4 class="mb-0">Cómo cargar Nóminas y registrar a un jugador que NO aparece en la base</h4>
-            </div>
-            <a href="<?= $this->url('ligas.nominas', ['deporte' => 'padel']) ?>" class="btn btn-outline-primary btn-sm">
-                <i class="ti ti-external-link me-1"></i> Ir a Nóminas
-            </a>
-        </div>
-
-        <ol class="tut-steps">
-            <li>Entra a la pestaña <strong>Nóminas</strong> de tu torneo.</li>
-            <li>Para inscribir una pareja, presiona <strong>+ Inscribir Jugador</strong> en la categoría correspondiente. En los buscadores <em>Usuario 1</em> y <em>Usuario 2</em> puedes buscar por <strong>nombre, apellido (en cualquier orden), correo o RUT</strong> (sin puntos ni guión también sirve).</li>
-            <li><strong>¿Qué pasa si un jugador NO aparece al buscarlo?</strong> En vez de llenar con <em>"Por Confirmar"</em>, haz clic en el botón azul <strong>Registrar Jugador</strong> que está arriba de las categorías.</li>
-            <li>Completa el formulario (Nombre, País, RUT/Documento, Teléfono, Correo, Fecha de nacimiento y Género) y presiona <strong>Confirmar</strong>. El jugador se crea al instante en la base de datos y ya puedes inscribirlo en su pareja.</li>
-            <li>Si necesitas cambiar una pareja ya inscrita (por ejemplo, reemplazar un <em>"Por Confirmar"</em> por el jugador real), usa el botón de editar pareja en la fila correspondiente.</li>
-        </ol>
-
-        <div class="tut-shot-grid">
-            <figure class="tut-figure">
-                <img src="<?= $base ?>/assets/img/tutoriales/06_nominas_registrar_jugador.png" alt="Botón Registrar Jugador en Nóminas" class="tut-zoomable">
-                <figcaption><strong>Botón arriba a la izquierda:</strong> Presiona <strong>Registrar Jugador</strong> (resaltado en rojo) cuando alguien no aparezca en el buscador.</figcaption>
-            </figure>
-            <figure class="tut-figure">
-                <img src="<?= $base ?>/assets/img/tutoriales/07_modal_registrar_jugador.png" alt="Modal Registrar nuevo jugador" class="tut-zoomable">
-                <figcaption><strong>Formulario rápido de jugador:</strong> Crea la cuenta del jugador directamente sin salir de Nóminas.</figcaption>
-            </figure>
-        </div>
-    </section>
-
-    <!-- ================================================================
-         TUTORIAL 5: FIXTURE, RESULTADOS Y RANKING
-         ================================================================ -->
-    <section id="tut-fixture" class="tut-section">
-        <div class="tut-section-header">
-            <div>
-                <span class="tut-badge"><i class="ti ti-calendar-event"></i> Tutorial 5</span>
-                <h4 class="mb-0">Cómo armar el Fixture, registrar resultados (y WO) y ver el Ranking</h4>
-            </div>
-            <a href="<?= $this->url('ligas.fixture', ['deporte' => 'padel']) ?>" class="btn btn-outline-primary btn-sm">
-                <i class="ti ti-external-link me-1"></i> Ir a Fixture
-            </a>
-        </div>
-
-        <ol class="tut-steps">
-            <li>Con las categorías y nóminas listas, entra a la pestaña <strong>Fixture</strong>.</li>
-            <li>Usa <strong>Programar Grupos</strong> para ubicar automáticamente los partidos en las canchas y horarios disponibles de tus sedes.</li>
-            <li>Para jugar un partido, haz clic sobre el duelo, presiona <strong>Iniciar Partido</strong> y luego <strong>Registrar Resultado</strong>.</li>
-            <li>Ingresa el marcador por sets (ej. <code>6-4</code>, <code>6-3</code>), o si corresponde marca los botones <strong>WO</strong> o <strong>Descalificar</strong> para la pareja correspondiente y guarda.</li>
-            <li>Una vez cerrados los resultados, pasa a la pestaña <strong>Ranking</strong> para revisar posiciones, puntos y tabla general.</li>
-        </ol>
-
-        <div class="tut-shot-grid">
-            <figure class="tut-figure">
-                <img src="<?= $base ?>/assets/img/tutoriales/08_torneo_fixture.png" alt="Pantalla Fixture del torneo" class="tut-zoomable">
-                <figcaption><strong>Fixture:</strong> Vista de categorías, programación de grupos/eliminatorias y grilla de canchas por día.</figcaption>
-            </figure>
-        </div>
-    </section>
 </div>
 
-<!-- Lightbox simple para ampliar capturas -->
+<!-- Lightbox para ampliar capturas -->
 <div class="modal fade" id="tutLightboxModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-centered">
         <div class="modal-content">
             <div class="modal-header py-2">
                 <h6 class="modal-title" id="tutLightboxCaption">Captura</h6>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                <button type="button" class="btn-close m-0" data-bs-dismiss="modal" aria-label="Cerrar"></button>
             </div>
             <div class="modal-body p-2 text-center bg-dark">
                 <img id="tutLightboxImg" src="" alt="Captura ampliada" style="max-width: 100%; max-height: 82vh; border-radius: 6px;">
@@ -453,19 +1043,220 @@ $this->headTitle('Tutoriales para Administradores');
 
 <?php $this->inlineScript()->captureStart(); ?>
 document.addEventListener('DOMContentLoaded', function () {
+    var baseTutUrl = <?= json_encode($baseTutUrl, JSON_UNESCAPED_SLASHES) ?>;
+    var validSlugs = <?= json_encode($slugOrder, JSON_UNESCAPED_SLASHES) ?>;
+    var hubView = document.getElementById('tutHubView');
+    var panels = document.querySelectorAll('[data-tut-panel]');
+    var tabLinks = document.querySelectorAll('[data-tut-nav]');
+
+    function pauseAllVideos(exceptPanel) {
+        document.querySelectorAll('.tut-video-el').forEach(function (v) {
+            if (!exceptPanel || !exceptPanel.contains(v)) {
+                try { v.pause(); } catch (e) {}
+            }
+        });
+    }
+
+    function syncStepUI(panel, stepIdx) {
+        panel.querySelectorAll('.tut-step-item').forEach(function (el) {
+            el.classList.toggle('active', parseInt(el.dataset.stepIdx, 10) === stepIdx);
+        });
+        panel.querySelectorAll('.tut-seek-btn').forEach(function (el) {
+            el.classList.toggle('active', parseInt(el.dataset.stepIdx, 10) === stepIdx);
+        });
+    }
+
+    function showTutorial(slug, pushHistory) {
+        if (slug && validSlugs.indexOf(slug) === -1) {
+            slug = '';
+        }
+
+        if (!slug) {
+            pauseAllVideos(null);
+            panels.forEach(function (p) { p.classList.add('d-none'); });
+            if (hubView) hubView.classList.remove('d-none');
+        } else {
+            if (hubView) hubView.classList.add('d-none');
+            var activePanel = null;
+            panels.forEach(function (p) {
+                var match = p.dataset.tutPanel === slug;
+                p.classList.toggle('d-none', !match);
+                if (match) activePanel = p;
+            });
+            pauseAllVideos(activePanel);
+            if (activePanel) {
+                var vid = activePanel.querySelector('.tut-video-el');
+                if (vid && !vid.getAttribute('src') && vid.dataset.videoSrc) {
+                    vid.setAttribute('src', vid.dataset.videoSrc);
+                    vid.load();
+                }
+            }
+        }
+
+        tabLinks.forEach(function (a) {
+            var isAct = (a.dataset.tutNav || '') === slug;
+            a.classList.toggle('active', isAct);
+            a.setAttribute('aria-selected', isAct ? 'true' : 'false');
+        });
+
+        if (pushHistory) {
+            var targetUrl = slug ? (baseTutUrl + '/' + slug) : baseTutUrl;
+            if (window.location.pathname !== targetUrl) {
+                history.pushState({ slug: slug }, '', targetUrl);
+            }
+        }
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    // Navegación por pestañas y botones
+    document.addEventListener('click', function (e) {
+        var navEl = e.target.closest('[data-tut-nav]');
+        if (navEl && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+            e.preventDefault();
+            showTutorial(navEl.dataset.tutNav || '', true);
+            return;
+        }
+        var openEl = e.target.closest('[data-tut-open]');
+        if (openEl) {
+            e.preventDefault();
+            showTutorial(openEl.dataset.tutOpen || '', true);
+            return;
+        }
+    });
+
+    window.addEventListener('popstate', function () {
+        var parts = window.location.pathname.replace(/\/+$/, '').split('/');
+        var last = parts[parts.length - 1] || '';
+        var slug = validSlugs.indexOf(last) !== -1 ? last : '';
+        showTutorial(slug, false);
+    });
+
+    // Sincronización bidireccional Video <-> Pasos
+    panels.forEach(function (panel) {
+        var vid = panel.querySelector('.tut-video-el');
+        if (!vid) return;
+
+        var stepButtons = Array.from(panel.querySelectorAll('.tut-step-item'));
+        var stepTimes = stepButtons.map(function (el) {
+            return { idx: parseInt(el.dataset.stepIdx, 10), t: parseFloat(el.dataset.seekTime || '0') };
+        });
+
+        function jumpTo(t, idx) {
+            if (!vid.getAttribute('src') && vid.dataset.videoSrc) {
+                vid.setAttribute('src', vid.dataset.videoSrc);
+                vid.load();
+            }
+            var doSeek = function () {
+                try { vid.currentTime = t; } catch (err) {}
+                vid.play().catch(function () {});
+            };
+            if (vid.readyState >= 1) {
+                doSeek();
+            } else {
+                vid.addEventListener('loadedmetadata', doSeek, { once: true });
+            }
+            syncStepUI(panel, idx);
+        }
+
+        panel.querySelectorAll('[data-seek-time]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var t = parseFloat(btn.dataset.seekTime || '0');
+                var idx = parseInt(btn.dataset.stepIdx || '0', 10);
+                jumpTo(t, idx);
+            });
+            btn.addEventListener('keydown', function (ev) {
+                if (ev.key === 'Enter' || ev.key === ' ') {
+                    ev.preventDefault();
+                    btn.click();
+                }
+            });
+        });
+
+        var replayBtn = panel.querySelector('.btn-replay-tut');
+        if (replayBtn) {
+            replayBtn.addEventListener('click', function () { jumpTo(0, 0); });
+        }
+
+        vid.addEventListener('timeupdate', function () {
+            var cur = vid.currentTime || 0;
+            var activeIdx = 0;
+            for (var i = 0; i < stepTimes.length; i++) {
+                if (cur + 0.15 >= stepTimes[i].t) {
+                    activeIdx = stepTimes[i].idx;
+                }
+            }
+            syncStepUI(panel, activeIdx);
+        });
+    });
+
+    // Copiar enlace directo de un tutorial
+    document.querySelectorAll('.btn-copy-tut-link').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var slug = btn.dataset.copySlug || '';
+            var fullUrl = window.location.origin + baseTutUrl + (slug ? '/' + slug : '');
+            var original = btn.innerHTML;
+            var done = function () {
+                btn.classList.remove('btn-outline-secondary');
+                btn.classList.add('btn-success');
+                btn.innerHTML = '<i class="ti ti-check me-1"></i> ¡Enlace copiado!';
+                setTimeout(function () {
+                    btn.classList.remove('btn-success');
+                    btn.classList.add('btn-outline-secondary');
+                    btn.innerHTML = original;
+                }, 2000);
+            };
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(fullUrl).then(done).catch(done);
+            } else {
+                var tmp = document.createElement('input');
+                tmp.value = fullUrl;
+                document.body.appendChild(tmp);
+                tmp.select();
+                document.execCommand('copy');
+                tmp.remove();
+                done();
+            }
+        });
+    });
+
+    // Buscador en catálogo (si está viendo un tutorial, vuelve al catálogo para mostrar resultados)
+    var searchInput = document.getElementById('tutSearchInput');
+    var clearBtn = document.getElementById('tutClearSearch');
+    var noResults = document.getElementById('tutNoResults');
+    function filterHub() {
+        var q = (searchInput ? searchInput.value : '').trim().toLowerCase();
+        if (q && hubView && hubView.classList.contains('d-none')) {
+            showTutorial('', false);
+        }
+        var shown = 0;
+        document.querySelectorAll('[data-tut-card]').forEach(function (card) {
+            var kw = card.dataset.keywords || '';
+            var match = !q || kw.indexOf(q) !== -1;
+            card.classList.toggle('d-none', !match);
+            if (match) shown++;
+        });
+        if (noResults) noResults.classList.toggle('d-none', shown > 0);
+    }
+    if (searchInput) searchInput.addEventListener('input', filterHub);
+    if (clearBtn) clearBtn.addEventListener('click', function () {
+        if (searchInput) searchInput.value = '';
+        filterHub();
+    });
+
+    // Lightbox capturas
     var modalEl = document.getElementById('tutLightboxModal');
     var imgEl = document.getElementById('tutLightboxImg');
     var capEl = document.getElementById('tutLightboxCaption');
-    if (!modalEl || !imgEl) return;
-
-    document.querySelectorAll('.tut-zoomable').forEach(function (img) {
-        img.addEventListener('click', function () {
-            imgEl.src = img.src;
-            var fig = img.closest('figure');
-            var cap = fig ? fig.querySelector('figcaption') : null;
-            capEl.textContent = cap ? cap.textContent : (img.alt || 'Captura');
-            new bootstrap.Modal(modalEl).show();
+    if (modalEl && imgEl) {
+        document.querySelectorAll('.tut-zoomable').forEach(function (img) {
+            img.addEventListener('click', function () {
+                imgEl.src = img.src;
+                var fig = img.closest('figure');
+                var titleEl = fig ? fig.querySelector('figcaption .fw-bold') : null;
+                capEl.textContent = titleEl ? titleEl.textContent : (img.alt || 'Captura');
+                new bootstrap.Modal(modalEl).show();
+            });
         });
-    });
+    }
 });
 <?php $this->inlineScript()->captureEnd(); ?>
