@@ -275,4 +275,48 @@ class InscripcionService
 
         return $scheme . '://' . $host . $path;
     }
+
+    /**
+     * Genera un enlace directo de WhatsApp (wa.me) con mensaje listo para difundir.
+     */
+    public static function buildWhatsAppShareUrl(string $tituloEvento, string $urlRegistro): string
+    {
+        $titulo = trim($tituloEvento) !== '' ? trim($tituloEvento) : 'nuestro torneo';
+        $texto = "¡Inscripciones abiertas para {$titulo}!\nInscríbete aquí: {$urlRegistro}";
+
+        return 'https://wa.me/?text=' . rawurlencode($texto);
+    }
+
+    /**
+     * Devuelve metadata de presentación (estado, badge, URL y enlace WhatsApp) para compartir el formulario.
+     *
+     * @return array{url:string, whatsapp_url:string, estado:string, badge_class:string, badge_text:string, mensaje:string}
+     */
+    public static function resumenCompartir(?array $evento, ?array $ajuste, string $urlRegistro): array
+    {
+        $ventana = self::estadoVentanaInscripcion($ajuste);
+        $estado = $ventana['estado'];
+        $badgeClass = match ($estado) {
+            'abierto' => 'bg-success',
+            'pendiente' => 'bg-warning text-dark',
+            'cerrado' => 'bg-danger',
+            default => 'bg-secondary',
+        };
+        $badgeText = match ($estado) {
+            'abierto' => 'Inscripciones abiertas',
+            'pendiente' => 'Próximas a abrir',
+            'cerrado' => 'Inscripciones cerradas',
+            default => 'Faltan fechas de inscripción',
+        };
+        $titulo = trim((string) ($ajuste['nombre_evento'] ?? ($evento['titulo'] ?? 'Torneo Mavoo')));
+
+        return [
+            'url' => $urlRegistro,
+            'whatsapp_url' => $urlRegistro !== '' ? self::buildWhatsAppShareUrl($titulo, $urlRegistro) : '',
+            'estado' => $estado,
+            'badge_class' => $badgeClass,
+            'badge_text' => $badgeText,
+            'mensaje' => $ventana['mensaje'],
+        ];
+    }
 }

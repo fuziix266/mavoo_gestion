@@ -667,5 +667,15 @@ class GestionLaminasIntegrationTest extends TestCase
         $vmBAfter = $ajustesCtrl->indexAction();
         $idsBAfter = array_map(static fn ($e) => (int) $e['id'], $vmBAfter->getVariable('eventos'));
         $this->assertNotContains((int) $evRow['id'], $idsBAfter);
+
+        // Verificar helper de WhatsApp y resumen de difusión
+        $resumenShare = \Ligas\Service\InscripcionService::resumenCompartir(
+            $evRow,
+            ['nombre_evento' => $titulo, 'inscripciones_inicio' => $inicio, 'inscripciones_cierre' => $cierre],
+            'https://gestion.mavoo.fit/registro/' . $tokenBackfill
+        );
+        $this->assertSame('abierto', $resumenShare['estado']);
+        $this->assertStringStartsWith('https://wa.me/?text=', $resumenShare['whatsapp_url']);
+        $this->assertStringContainsString($tokenBackfill, urldecode($resumenShare['whatsapp_url']));
     }
 }

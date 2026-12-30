@@ -2093,6 +2093,50 @@ a:hover { color: var(--mavoo-primary-700); }
         }, 100);
     });
 })();
+
+window.mavooCopiarEnlace = function (texto, btnEl, feedbackEl) {
+    if (!texto) return;
+    var onDone = function () {
+        if (feedbackEl) {
+            feedbackEl.textContent = '✓ ¡Enlace copiado! Ya puedes pegarlo en WhatsApp o redes: ' + texto;
+            feedbackEl.style.display = 'block';
+        }
+        if (btnEl) {
+            if (!btnEl.dataset.origHtml) {
+                btnEl.dataset.origHtml = btnEl.innerHTML;
+            }
+            btnEl.innerHTML = '<i class="ti ti-check me-1"></i> ¡Copiado!';
+            btnEl.classList.add('btn-success');
+            btnEl.classList.remove('btn-primary', 'btn-outline-primary');
+            clearTimeout(btnEl._copyTimer);
+            btnEl._copyTimer = setTimeout(function () {
+                btnEl.innerHTML = btnEl.dataset.origHtml;
+                btnEl.classList.remove('btn-success');
+                btnEl.classList.add(btnEl.dataset.origClass || 'btn-primary');
+            }, 2200);
+        }
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(texto).then(onDone).catch(function () {
+            window.mavooFallbackCopiar(texto, onDone);
+        });
+    } else {
+        window.mavooFallbackCopiar(texto, onDone);
+    }
+};
+
+window.mavooFallbackCopiar = function (texto, cb) {
+    var ta = document.createElement('textarea');
+    ta.value = texto;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(ta);
+    if (typeof cb === 'function') cb();
+};
 </script>
 
 </body>

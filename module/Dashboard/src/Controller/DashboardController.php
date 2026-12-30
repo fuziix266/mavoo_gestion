@@ -49,7 +49,7 @@ class DashboardController extends AbstractActionController
         foreach (['padel', 'tenis', 'pickleball', 'futbol'] as $sport) {
             $perm = "moderador {$sport} gestion";
             if (in_array($perm, $permissions, true)) {
-                $data[$sport] = $this->getSportData($sport);
+                $data[$sport] = $this->getSportData($sport, $userId);
             }
         }
 
@@ -101,7 +101,7 @@ class DashboardController extends AbstractActionController
     /**
      * Datos del moderador para un deporte específico
      */
-    private function getSportData(string $sport): array
+    private function getSportData(string $sport, int $userId = 0): array
     {
         $eventos = $this->db->query(
             "SELECT e.*,
@@ -127,8 +127,10 @@ class DashboardController extends AbstractActionController
                  GROUP BY mod_evento_id
              ) cat_stats ON cat_stats.mod_evento_id = e.id
              WHERE e.deporte = ?
-             ORDER BY COALESCE(a.created_at, e.created_at) DESC",
-            [$sport]
+             ORDER BY (CASE WHEN e.user_id = ? OR EXISTS (SELECT 1 FROM evento_user eu WHERE eu.mod_evento_id = e.id AND eu.user_id = ?) THEN 0 ELSE 1 END) ASC,
+                      COALESCE(a.created_at, e.created_at) DESC,
+                      e.id DESC",
+            [$sport, $userId, $userId]
         );
 
         $eventosArr     = [];
