@@ -794,4 +794,97 @@ class GestionLaminasIntegrationTest extends TestCase
             }
         }
     }
+
+    public function testSubidaAfichePersistenteEnBdYEndpointPublico(): void
+    {
+        $owner = self::$pdo->query('SELECT id, uuid, name, email FROM users WHERE id = 14 LIMIT 1')->fetch(\PDO::FETCH_ASSOC);
+        $this->assertNotEmpty($owner);
+
+        $auth = new AuthService(new \Laminas\Authentication\AuthenticationService(), self::$db);
+        $ajustesCtrl = new AjustesController($auth, self::$db);
+        $this->mockSessionUser((int) $owner['id'], (string) $owner['uuid'], (string) $owner['name'], (string) $owner['email'], ['admin_padel']);
+
+        $ts = time();
+        $evUuid = \Ramsey\Uuid\Uuid::uuid4()->toString();
+        $token = 'tst_af_' . $ts;
+        self::$pdo->prepare(
+            "INSERT INTO mod_eventos (uuid, inscripcion, titulo, user_id, deporte, referencia_utc, created_at, updated_at)
+             VALUES (?, ?, ?, ?, 'padel', NOW(), NOW(), NOW())"
+        )->execute([$evUuid, $token, 'Torneo Flyer Test ' . $ts, (int) $owner['id']]);
+        $evId = (int) self::$pdo->lastInsertId();
+        self::$cleanupEventIds[] = $evId;
+
+        $pngBin = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', true);
+        $this->assertNotFalse($pngBin);
+
+        // 1. Subir archivo invalido (texto plano) debe rechazar con RuntimeException
+        $tmpTxt = tempnam(sys_get_temp_dir(), 'bad_af_');
+        file_put_contents($tmpTxt, 'no-soy-imagen');
+        try {
+            $threw = false;
+            try {
+                \Ligas\Service\InscripcionService::guardarAficheDesdeRequest(self::$pdo, $evId, [
+                    'filepond' => [
+                        'name' => 'malo.txt',
+                        'tmp_name' => $tmpTxt,
+                        'error' => UPLOAD_ERR_OK,
+                        'size' => strlen('no-soy-imagen'),
+                    ],
+                ]);
+            } catch (\RuntimeException $e) {
+                $threw = true;
+            }
+            $this->assertTrue($threw, 'Debe rechazar archivos no imagen.');
+        } finally {
+            @unlink($tmpTxt);
+        }
+
+        // 2. Guardar ajustes incluyendo flyer real via respaldo base64 JSON en filepond
+        $this->attachEvent($ajustesCtrl, ['deporte' => 'padel'], 'POST', [
+            'uuid' => $evUuid,
+            'nombre_evento' => 'Torneo Flyer Test ' . $ts,
+            'modalidad' => 'Dobles',
+            'filepond' => json_encode([
+                'name' => 'flyer_prueba.png',
+                'data' => 'data:image/png;base64,' . base64_encode($pngBin),
+            ]),
+        ]);
+        $ajustesCtrl->guardarAction();
+
+        $stmtAj = self::$pdo->prepare('SELECT afiche_promocional, afiche_promocional_min FROM mod_gestion_ajustes WHERE evento_id = ? ORDER BY id DESC LIMIT 1');
+        $stmtAj->execute([$evId]);
+        $aj1 = $stmtAj->fetch(\PDO::FETCH_ASSOC);
+        $this->assertNotEmpty($aj1['afiche_promocional'] ?? '');
+        $this->assertStringStartsWith('/afiche/', (string) $aj1['afiche_promocional']);
+
+        // 3. Al guardar ajustes nuevamente sin adjuntar otro archivo, el flyer debe conservarse
+        $this->attachEvent($ajustesCtrl, ['deporte' => 'padel'], 'POST', [
+            'uuid' => $evUuid,
+            'nombre_evento' => 'Torneo Flyer Actualizado ' . $ts,
+            'modalidad' => 'Dobles',
+        ]);
+        $ajustesCtrl->guardarAction();
+
+        $stmtAj->execute([$evId]);
+        $aj2 = $stmtAj->fetch(\PDO::FETCH_ASSOC);
+        $this->assertSame($aj1['afiche_promocional'], $aj2['afiche_promocional']);
+
+        // 4. El endpoint publico /afiche/:uuid sirve el binario original con Content-Type correcto
+        (new Container('auth'))->getManager()->getStorage()->clear('auth');
+        $aficheUuid = str_replace('/afiche/', '', (string) $aj2['afiche_promocional']);
+        $regCtrl = new RegistroController(self::$db);
+        $this->attachEvent($regCtrl, ['uuid' => $aficheUuid]);
+        $resp = $regCtrl->aficheAction();
+        $this->assertSame(200, $resp->getStatusCode());
+        $this->assertSame('image/png', $resp->getHeaders()->get('Content-Type')->getFieldValue());
+        $this->assertSame($pngBin, $resp->getContent());
+
+        // 5. UUID inexistente devuelve 404
+        $regCtrl404 = new RegistroController(self::$db);
+        $this->attachEvent($regCtrl404, ['uuid' => '00000000-0000-4000-8000-000000000000']);
+        $resp404 = $regCtrl404->aficheAction();
+        $this->assertSame(404, $resp404->getStatusCode());
+
+        self::$pdo->prepare('DELETE FROM mod_gestion_afiches WHERE evento_id = ?')->execute([$evId]);
+    }
 }

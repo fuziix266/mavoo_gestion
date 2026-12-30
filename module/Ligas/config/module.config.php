@@ -275,6 +275,19 @@ $routes['ligas.registro.estado'] = [
         ],
     ],
 ];
+$routes['ligas.afiche'] = [
+    'type' => Segment::class,
+    'options' => [
+        'route' => '/afiche/:uuid',
+        'constraints' => [
+            'uuid' => '[a-f0-9\-]+',
+        ],
+        'defaults' => [
+            'controller' => RegistroController::class,
+            'action' => 'afiche',
+        ],
+    ],
+];
 
 $config['router']['routes'] = $routes;
 

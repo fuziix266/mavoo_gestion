@@ -46,6 +46,12 @@ $errorAcceso = $this->errorAcceso ?? null;
                         <?php if (!empty($errorAcceso)): ?>
                             <div class="alert alert-danger mt-2 mb-2"><?= $this->escapeHtml((string) $errorAcceso) ?></div>
                         <?php endif; ?>
+                        <?php if (!empty($aficheError)): ?>
+                            <div class="alert alert-danger mt-2 mb-2"><i class="ti ti-alert-triangle me-1"></i> <?= $this->escapeHtml((string) $aficheError) ?></div>
+                        <?php endif; ?>
+                        <?php if (!empty($guardadoOk)): ?>
+                            <div class="alert alert-success mt-2 mb-2"><i class="ti ti-circle-check me-1"></i> <?= $this->escapeHtml(is_string($guardadoOk) && $guardadoOk !== '1' ? $guardadoOk : 'Cambios guardados correctamente.') ?></div>
+                        <?php endif; ?>
                         <div class="mt-1 mb-3">
                             <label class="form-label"><?= __('deporte_padel.etiqueta_evento') ?></label>
                             <select name="selector_evento" class="select-example form-select select-basic" onchange="if(this.value) window.location.href=this.value">
@@ -130,7 +136,7 @@ $errorAcceso = $this->errorAcceso ?? null;
                 <div class="card-body">
                     <div class="app-form">
                         <?php $bloqueados = is_string($ultimoAjuste['campos_bloqueados'] ?? null) ? (json_decode($ultimoAjuste['campos_bloqueados'], true) ?: []) : (array)($ultimoAjuste['campos_bloqueados'] ?? []); ?>
-                        <form method="POST" action="<?= $this->url('ligas.ajustes.guardar', ['deporte' => $deporte]) ?>" enctype="multipart/form-data">
+                        <form id="formAjustesEvento" method="POST" action="<?= $this->url('ligas.ajustes.guardar', ['deporte' => $deporte]) ?>" enctype="multipart/form-data">
                             <input type="hidden" name="uuid" value="<?= $this->escapeHtmlAttr((string) ($evento['uuid'] ?? '')) ?>">
                             <div class="row">
                                 <div class="col-md-6 mb-3">
@@ -257,11 +263,37 @@ $errorAcceso = $this->errorAcceso ?? null;
                                 </div>
                                 <div class="col-md-6 mb-3 pt-5">
                                     <label class="form-label"><?= __('deporte_padel.afiche_promocional') ?></label>
+                                    <?php
+                                        $aficheGuardadoRaw = trim((string) ($ultimoAjuste['afiche_promocional'] ?? ''));
+                                        $aficheMinRaw = trim((string) ($ultimoAjuste['afiche_promocional_min'] ?? $aficheGuardadoRaw));
+                                        $aficheDefaultUrl = $this->basePath('assets/images/avatar/defecto.jpg');
+                                        $aficheFullUrl = $aficheGuardadoRaw !== ''
+                                            ? (preg_match('#^https?://#i', $aficheGuardadoRaw) ? $aficheGuardadoRaw : $this->basePath(ltrim($aficheGuardadoRaw, '/')))
+                                            : '';
+                                        $afichePreviewUrl = $aficheMinRaw !== ''
+                                            ? (preg_match('#^https?://#i', $aficheMinRaw) ? $aficheMinRaw : $this->basePath(ltrim($aficheMinRaw, '/')))
+                                            : $aficheDefaultUrl;
+                                    ?>
                                     <div class="d-flex align-items-center gap-3">
-                                        <img src="<?= $this->escapeHtmlAttr((string) ($ultimoAjuste['afiche_promocional_min'] ?? $this->basePath('assets/images/avatar/defecto.jpg'))) ?>" onerror="this.onerror=null;this.src='<?= $this->escapeHtmlAttr($this->basePath('assets/images/avatar/defecto.jpg')) ?>';" alt="Foto actual" width="64" class="border shadow-sm">
-                                        <input class="form-control form-control-sm" type="file" name="filepond" id="filepond" accept="image/png, image/jpeg, image/gif" <?= in_array('filepond', $bloqueados) ? 'readonly disabled' : '' ?> style="width: 100%;">
+                                        <?php if ($aficheFullUrl !== ''): ?>
+                                            <a href="<?= $this->escapeHtmlAttr($aficheFullUrl) ?>" target="_blank" rel="noopener" title="Ver flyer completo">
+                                                <img id="previewAficheImg" src="<?= $this->escapeHtmlAttr($afichePreviewUrl) ?>" onerror="this.onerror=null;this.src='<?= $this->escapeHtmlAttr($aficheDefaultUrl) ?>';" alt="Flyer actual" width="72" height="72" style="object-fit:cover; border-radius:8px;" class="border shadow-sm">
+                                            </a>
+                                        <?php else: ?>
+                                            <img id="previewAficheImg" src="<?= $this->escapeHtmlAttr($afichePreviewUrl) ?>" onerror="this.onerror=null;this.src='<?= $this->escapeHtmlAttr($aficheDefaultUrl) ?>';" alt="Foto actual" width="72" height="72" style="object-fit:cover; border-radius:8px;" class="border shadow-sm">
+                                        <?php endif; ?>
+                                        <div class="w-100">
+                                            <input class="form-control form-control-sm" type="file" name="filepond" id="filepond" accept="image/png, image/jpeg, image/gif, image/webp" <?= in_array('filepond', $bloqueados) ? 'readonly disabled' : '' ?> style="width: 100%;">
+                                            <?php if ($aficheFullUrl !== ''): ?>
+                                                <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                                                    <span class="badge bg-success-subtle text-success border border-success-subtle"><i class="ti ti-check me-1"></i>Flyer guardado</span>
+                                                    <a href="<?= $this->escapeHtmlAttr($aficheFullUrl) ?>" target="_blank" rel="noopener" class="small fw-semibold text-primary">Ver completo <i class="ti ti-external-link"></i></a>
+                                                </div>
+                                            <?php endif; ?>
+                                            <div id="aficheClientMsg" class="small mt-1" style="display:none;"></div>
+                                        </div>
                                     </div>
-                                    <div class="form-text text-muted mt-1"><?= __('deporte_padel.formato_foto') ?></div>
+                                    <div class="form-text text-muted mt-1">Formatos permitidos: PNG, JPG, GIF o WEBP (máximo 12 MB). Al elegir un archivo, presiona «Guardar cambios» abajo.</div>
                                 </div>
                             </div>
                             <div class="card-body">
@@ -594,3 +626,49 @@ $errorAcceso = $this->errorAcceso ?? null;
 <?php $this->inlineScript()->appendFile($this->basePath('assets/js/file_upload.js')); ?>
 <?php $this->inlineScript()->appendFile($this->basePath('assets/vendor/cleavejs/cleave.min.js')); ?>
 <?php $this->inlineScript()->appendFile($this->basePath('assets/js/input_masks.js')); ?>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    var inputFile = document.getElementById('filepond');
+    var formAjustes = document.getElementById('formAjustesEvento');
+    var imgPreview = document.getElementById('previewAficheImg');
+    var msgBox = document.getElementById('aficheClientMsg');
+    var MAX_BYTES = 12 * 1024 * 1024;
+
+    if (inputFile) {
+        inputFile.addEventListener('change', function () {
+            if (!inputFile.files || !inputFile.files.length) {
+                if (msgBox) { msgBox.style.display = 'none'; msgBox.textContent = ''; }
+                return;
+            }
+            var file = inputFile.files[0];
+            if (file.size > MAX_BYTES) {
+                var mb = (file.size / (1024 * 1024)).toFixed(1);
+                if (msgBox) {
+                    msgBox.className = 'small text-danger mt-1 fw-semibold';
+                    msgBox.textContent = 'El flyer seleccionado pesa ' + mb + ' MB y supera el límite de 12 MB.';
+                    msgBox.style.display = 'block';
+                }
+                inputFile.value = '';
+                return;
+            }
+            if (imgPreview && window.URL && URL.createObjectURL) {
+                imgPreview.src = URL.createObjectURL(file);
+            }
+            if (msgBox) {
+                msgBox.className = 'small text-primary mt-1 fw-semibold';
+                msgBox.textContent = 'Archivo listo para subir: ' + file.name + '. Presiona "Guardar cambios" para publicarlo.';
+                msgBox.style.display = 'block';
+            }
+        });
+    }
+
+    if (formAjustes && inputFile) {
+        formAjustes.addEventListener('submit', function (ev) {
+            if (inputFile.files && inputFile.files.length && inputFile.files[0].size > MAX_BYTES) {
+                ev.preventDefault();
+                alert('El flyer supera el límite máximo de 12 MB.');
+            }
+        });
+    }
+});
+</script>

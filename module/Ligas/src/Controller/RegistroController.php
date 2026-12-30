@@ -49,6 +49,54 @@ class RegistroController extends AbstractActionController
         return $this->renderFormulario($token);
     }
 
+    /**
+     * Sirve de forma pública el flyer almacenado en `mod_gestion_afiches` por UUID.
+     */
+    public function aficheAction()
+    {
+        $uuid = trim((string) $this->params()->fromRoute('uuid', ''));
+        $response = $this->getResponse();
+        if ($uuid === '') {
+            $response->setStatusCode(404);
+            $response->getHeaders()->addHeaderLine('Content-Type', 'text/plain; charset=utf-8');
+            $response->setContent('Afiche no encontrado');
+
+            return $response;
+        }
+
+        $pdo = $this->getPdo();
+        InscripcionService::ensureAfichesSchema($pdo);
+        $stmt = $pdo->prepare('SELECT mime_type, filename, size_bytes, data FROM mod_gestion_afiches WHERE uuid = ? LIMIT 1');
+        $stmt->execute([$uuid]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+
+        if (! $row || empty($row['data'])) {
+            $response->setStatusCode(404);
+            $response->getHeaders()->addHeaderLine('Content-Type', 'text/plain; charset=utf-8');
+            $response->setContent('Afiche no encontrado');
+
+            return $response;
+        }
+
+        $mime = trim((string) ($row['mime_type'] ?? 'application/octet-stream'));
+        if (! in_array($mime, ['image/jpeg', 'image/png', 'image/gif', 'image/webp'], true)) {
+            $mime = 'application/octet-stream';
+        }
+        $binary = (string) $row['data'];
+        $safeFilename = str_replace('"', '', basename((string) ($row['filename'] ?? 'flyer.jpg')));
+
+        $response->setStatusCode(200);
+        $headers = $response->getHeaders();
+        $headers->addHeaderLine('Content-Type', $mime);
+        $headers->addHeaderLine('Content-Length', (string) strlen($binary));
+        $headers->addHeaderLine('Content-Disposition', 'inline; filename="' . $safeFilename . '"');
+        $headers->addHeaderLine('Cache-Control', 'public, max-age=86400');
+        $headers->addHeaderLine('X-Content-Type-Options', 'nosniff');
+        $response->setContent($binary);
+
+        return $response;
+    }
+
     public function estadoAction(): JsonModel
     {
         $token = trim((string) $this->params()->fromRoute('token', ''));
@@ -408,6 +456,20 @@ class RegistroController extends AbstractActionController
                 $nominaAgrupada[$nid]['detalles'][] = ['name' => $nr['name'], 'documento' => $nr['documento']];
             }
 
+            $aficheRawMail = trim((string) ($ajuste['afiche_promocional'] ?? ''));
+            $aficheUrlMail = '';
+            if ($aficheRawMail !== '') {
+                $aficheUrlMail = preg_match('#^https?://#i', $aficheRawMail)
+                    ? $aficheRawMail
+                    : InscripcionService::buildPublicUrl($aficheRawMail);
+                if (! preg_match('#^https?://#i', $aficheUrlMail)) {
+                    $baseEnv = rtrim((string) getenv('APP_BASE_URL'), '/');
+                    if ($baseEnv !== '') {
+                        $aficheUrlMail = $baseEnv . '/' . ltrim($aficheUrlMail, '/');
+                    }
+                }
+            }
+
             $mailRes = $this->mailer->enviarConfirmacionesInscripcion([
                 'evento_titulo' => trim((string) ($ajuste['nombre_evento'] ?? ($evento['titulo'] ?? 'Torneo Mavoo'))),
                 'categoria_nombre' => $categoriaNombre,
@@ -420,6 +482,7 @@ class RegistroController extends AbstractActionController
                 'link_pago' => $linkPago ?? '',
                 'pago_confirmado' => $confirmaPago,
                 'comprobante_pago' => $comprobantePago,
+                'afiche_url' => $aficheUrlMail,
                 'descripcion_evento' => (string) ($ajuste['descripcion_evento'] ?? ''),
                 'nomina_actual' => array_values($nominaAgrupada),
             ]);

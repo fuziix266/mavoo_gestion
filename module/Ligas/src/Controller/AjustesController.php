@@ -103,6 +103,8 @@ class AjustesController extends AbstractActionController
             'ventanaInscripcion' => $ventanaInscripcion,
             'linkInscripcionPublico' => $linkInscripcionPublico,
             'errorAcceso' => $errorAcceso,
+            'aficheError' => trim((string) $this->params()->fromQuery('afiche_error', '')) ?: null,
+            'guardadoOk' => (string) $this->params()->fromQuery('ok', '') === '1',
         ]);
     }
 
@@ -199,6 +201,26 @@ class AjustesController extends AbstractActionController
             ? (json_decode((string) $ultimoAjuste['campos_bloqueados'], true) ?: [])
             : [];
 
+        $aficheUrl = $ultimoAjuste['afiche_promocional'] ?? null;
+        $aficheMinUrl = $ultimoAjuste['afiche_promocional_min'] ?? null;
+        $aficheError = null;
+        $aficheSubido = null;
+
+        if (! in_array('filepond', $camposBloqueados, true)) {
+            try {
+                $filesData = method_exists($this->getRequest(), 'getFiles')
+                    ? $this->getRequest()->getFiles()->toArray()
+                    : $_FILES;
+                $aficheSubido = InscripcionService::guardarAficheDesdeRequest($this->getPdo(), (int) $evento['id'], $filesData, $post);
+                if ($aficheSubido !== null) {
+                    $aficheUrl = $aficheSubido['url'];
+                    $aficheMinUrl = $aficheSubido['url'];
+                }
+            } catch (\Throwable $e) {
+                $aficheError = $e->getMessage();
+            }
+        }
+
         $camposFormulario = [
             'nombre_evento', 'fecha_inicio', 'pais_uuid', 'direccion',
             'correo_notificaciones', 'telefono', 'bloques_grupo', 'modalidad',
@@ -210,8 +232,8 @@ class AjustesController extends AbstractActionController
         $datosAjuste = [
             'evento_id' => $evento['id'],
             'deporte' => $deporte,
-            'afiche_promocional' => $ultimoAjuste['afiche_promocional'] ?? null,
-            'afiche_promocional_min' => $ultimoAjuste['afiche_promocional_min'] ?? null,
+            'afiche_promocional' => $aficheUrl,
+            'afiche_promocional_min' => $aficheMinUrl,
             'campos_bloqueados' => json_encode($camposBloqueados),
             'referencia_utc' => date('Y-m-d H:i:s'),
             'updated_at' => date('Y-m-d H:i:s'),
@@ -275,6 +297,18 @@ class AjustesController extends AbstractActionController
             array_values($datosAjuste)
         );
 
+        if ($aficheSubido !== null) {
+            $cambios['afiche_promocional'] = [
+                'anterior' => $ultimoAjuste['afiche_promocional'] ?? null,
+                'nuevo' => $aficheSubido['url'],
+            ];
+            $this->registrarLogAcceso((int) $evento['id'], $userId, 'ajustes_pub_imagen', [
+                'url' => $aficheSubido['url'],
+                'filename' => $aficheSubido['filename'],
+                'size_bytes' => $aficheSubido['size_bytes'],
+            ]);
+        }
+
         // Registrar cambios en log
         if (! empty($cambios)) {
             $this->dbWrite(
@@ -292,10 +326,15 @@ class AjustesController extends AbstractActionController
             );
         }
 
+        $queryRedirect = ['ok' => '1'];
+        if ($aficheError !== null) {
+            $queryRedirect = ['afiche_error' => $aficheError];
+        }
+
         return $this->redirect()->toRoute('ligas.ajustes.edit', [
             'deporte' => $deporte,
             'uuid' => $uuidPost,
-        ]);
+        ], ['query' => $queryRedirect]);
     }
 
     // =====================================================================

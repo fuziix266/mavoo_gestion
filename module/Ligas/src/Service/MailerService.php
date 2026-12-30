@@ -249,6 +249,13 @@ HTML;
 HTML;
         }
 
+        $aficheUrl = trim((string) ($data['afiche_url'] ?? ''));
+        $aficheHtml = '';
+        if ($aficheUrl !== '' && preg_match('#^https?://#i', $aficheUrl)) {
+            $safeAfiche = htmlspecialchars($aficheUrl, ENT_QUOTES, 'UTF-8');
+            $aficheHtml = '<div style="margin-bottom:20px; text-align:center;"><a href="' . $safeAfiche . '" target="_blank" rel="noopener"><img src="' . $safeAfiche . '" alt="Afiche oficial del torneo" style="max-width:100%; max-height:320px; border-radius:10px; border:1px solid #e2e8f0; display:inline-block;"></a></div>';
+        }
+
         $customBlock = $mensajeSafe !== ''
             ? '<div style="margin-top:24px; padding:20px; border:2px dashed #0165ef; border-radius:10px; background-color:#fff9e6;"><h3 style="margin-top:0; color:#0165ef;">📢 Información del Torneo</h3>' . $mensajeSafe . '</div>'
             : '';
@@ -266,6 +273,7 @@ HTML;
             <p style="font-size:17px; text-align:center; font-weight:600; color:#16a34a; margin:0 0 22px;">
                 ¡Tu inscripción ha sido registrada exitosamente!
             </p>
+            {$aficheHtml}
             <div style="background-color:#f0f7ff; border-left:5px solid #ceff00; padding:15px; margin-bottom:20px; border-radius:6px;">
                 <p style="margin:4px 0;"><strong>Torneo:</strong> {$eventoTitulo}</p>
                 <p style="margin:4px 0;"><strong>Categoría:</strong> {$categoriaNombre}</p>

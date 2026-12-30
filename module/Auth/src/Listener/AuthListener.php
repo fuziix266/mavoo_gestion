@@ -41,10 +41,11 @@ class AuthListener extends AbstractListenerAggregate
         'mavoot-api/claim',
         'mavoot-api/context',
         'mavoot-api/response',
-        // Formulario público de inscripción a torneos (/registro/:token)
+        // Formulario público de inscripción a torneos (/registro/:token) y afiches (/afiche/:uuid)
         'ligas.registro',
         'ligas.registro.inscribir',
         'ligas.registro.estado',
+        'ligas.afiche',
     ];
 
     public function __construct(AuthService $authService)

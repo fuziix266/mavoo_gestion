@@ -23,7 +23,8 @@ RUN a2enmod rewrite \
     && sed -i 's/Listen 80/Listen 8080/' /etc/apache2/ports.conf \
     && sed -i 's/:80>/:8080>/' /etc/apache2/sites-available/000-default.conf \
     && sed -i 's/:80\b/:8080/g' /etc/apache2/apache2.conf \
-    && mv /var/www/html /var/www/public
+    && mv /var/www/html /var/www/public \
+    && printf "upload_max_filesize=16M\npost_max_size=20M\nmemory_limit=256M\n" > /usr/local/etc/php/conf.d/uploads.ini
 
 # Composer
 RUN curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --filename=composer

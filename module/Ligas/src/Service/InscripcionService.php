@@ -377,4 +377,121 @@ class InscripcionService
 
         return (int) $ajuste['pago_obligatorio'] === 1;
     }
+
+    /**
+     * Garantiza de forma idempotente la tabla persistente `mod_gestion_afiches` en MariaDB.
+     */
+    public static function ensureAfichesSchema(\PDO $pdo): void
+    {
+        static $verified = false;
+        if ($verified) {
+            return;
+        }
+        try {
+            $pdo->exec(
+                'CREATE TABLE IF NOT EXISTS mod_gestion_afiches (
+                    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                    uuid CHAR(36) NOT NULL UNIQUE,
+                    evento_id BIGINT UNSIGNED NOT NULL,
+                    mime_type VARCHAR(100) NOT NULL,
+                    filename VARCHAR(255) NOT NULL,
+                    size_bytes INT UNSIGNED NOT NULL,
+                    data MEDIUMBLOB NOT NULL,
+                    created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+                    INDEX idx_afiche_evento (evento_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
+            );
+            $verified = true;
+        } catch (\Throwable $e) {
+            $verified = true;
+        }
+    }
+
+    /**
+     * Procesa y persiste en BD un flyer subido vía <input type="file" name="filepond">
+     * o mediante JSON base64 de FilePond. Devuelve metadata o null si no se adjuntó archivo.
+     * Lanza \RuntimeException con mensaje en español si el archivo supera límite o tiene formato inválido.
+     *
+     * @return array{uuid:string, url:string, mime_type:string, size_bytes:int, filename:string}|null
+     */
+    public static function guardarAficheDesdeRequest(\PDO $pdo, int $eventoId, array $filesData, array $postData = []): ?array
+    {
+        $binary = null;
+        $origName = 'flyer.jpg';
+
+        $fileEntry = $filesData['filepond'] ?? ($_FILES['filepond'] ?? null);
+        if (is_array($fileEntry) && isset($fileEntry['error'])) {
+            $errCode = (int) $fileEntry['error'];
+            if ($errCode === UPLOAD_ERR_INI_SIZE || $errCode === UPLOAD_ERR_FORM_SIZE) {
+                throw new \RuntimeException('El flyer excede el tamaño máximo permitido (12 MB).');
+            }
+            if ($errCode !== UPLOAD_ERR_NO_FILE) {
+                if ($errCode !== UPLOAD_ERR_OK) {
+                    throw new \RuntimeException('Error al recibir el archivo del flyer (código ' . $errCode . ').');
+                }
+                $tmpPath = (string) ($fileEntry['tmp_name'] ?? '');
+                if ($tmpPath !== '' && is_file($tmpPath)) {
+                    $binary = @file_get_contents($tmpPath);
+                    $origName = basename((string) ($fileEntry['name'] ?? 'flyer.jpg'));
+                }
+            }
+        }
+
+        // Respaldo si el frontend enviara JSON base64 (FilePondPluginFileEncode)
+        if ($binary === null && is_string($postData['filepond'] ?? null) && trim($postData['filepond']) !== '') {
+            $decoded = json_decode($postData['filepond'], true);
+            if (is_array($decoded) && ! empty($decoded['data'])) {
+                $rawB64 = (string) $decoded['data'];
+                if (str_contains($rawB64, ',')) {
+                    $rawB64 = explode(',', $rawB64, 2)[1];
+                }
+                $b = base64_decode($rawB64, true);
+                if ($b !== false && $b !== '') {
+                    $binary = $b;
+                    $origName = basename((string) ($decoded['name'] ?? 'flyer.jpg'));
+                }
+            }
+        }
+
+        if ($binary === null || $binary === '') {
+            return null;
+        }
+
+        $maxBytes = 12 * 1024 * 1024;
+        $size = strlen($binary);
+        if ($size > $maxBytes) {
+            throw new \RuntimeException('El flyer pesa más de 12 MB. Comprímelo un poco antes de subirlo.');
+        }
+
+        $mime = '';
+        if (function_exists('finfo_open')) {
+            $finfo = finfo_open(FILEINFO_MIME_TYPE);
+            if ($finfo) {
+                $mime = (string) finfo_buffer($finfo, $binary);
+                finfo_close($finfo);
+            }
+        }
+        $allowedMimes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+        if (! in_array($mime, $allowedMimes, true)) {
+            throw new \RuntimeException('Formato de flyer no válido. Solo se permiten imágenes PNG, JPG, GIF o WEBP.');
+        }
+
+        self::ensureAfichesSchema($pdo);
+        $uuid = \Ramsey\Uuid\Uuid::uuid4()->toString();
+        $safeFilename = preg_replace('/[^A-Za-z0-9._-]/', '_', $origName) ?: 'flyer.jpg';
+
+        $stmt = $pdo->prepare(
+            'INSERT INTO mod_gestion_afiches (uuid, evento_id, mime_type, filename, size_bytes, data, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())'
+        );
+        $stmt->execute([$uuid, $eventoId, $mime, mb_substr($safeFilename, 0, 200, 'UTF-8'), $size, $binary]);
+
+        return [
+            'uuid' => $uuid,
+            'url' => '/afiche/' . $uuid,
+            'mime_type' => $mime,
+            'size_bytes' => $size,
+            'filename' => $safeFilename,
+        ];
+    }
 }
