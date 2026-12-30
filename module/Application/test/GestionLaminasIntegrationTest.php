@@ -678,4 +678,120 @@ class GestionLaminasIntegrationTest extends TestCase
         $this->assertStringStartsWith('https://wa.me/?text=', $resumenShare['whatsapp_url']);
         $this->assertStringContainsString($tokenBackfill, urldecode($resumenShare['whatsapp_url']));
     }
+
+    public function testPagoObligatorioYConfirmacionPorCorreo(): void
+    {
+        $owner = self::$pdo->query("SELECT id, uuid, name, email FROM users WHERE id = 14 LIMIT 1")->fetch(\PDO::FETCH_ASSOC);
+        $this->assertNotEmpty($owner);
+        $auth = new AuthService(new \Laminas\Authentication\AuthenticationService(), self::$db);
+        $ajustesCtrl = new AjustesController($auth, self::$db);
+
+        $this->mockSessionUser((int) $owner['id'], (string) $owner['uuid'], (string) $owner['name'], (string) $owner['email'], ['dios']);
+        $ts = time();
+        $titulo = 'TestPagoYCorreo_' . $ts;
+        $inicio = date('Y-m-d\TH:i', time() - 3600);
+        $cierre = date('Y-m-d\TH:i', time() + 86400);
+
+        // 1. Verificar detección de enlace de pago desde descripción + guardado explícito de link_pago
+        $this->assertSame(
+            'https://mpago.la/2mFP7V2',
+            \Ligas\Service\InscripcionService::resolverLinkPago([
+                'descripcion_evento' => '<p>Valor $65.000. Pagar en https://mpago.la/2mFP7V2</p>',
+            ])
+        );
+
+        $this->attachEvent($ajustesCtrl, ['deporte' => 'padel'], 'POST', [
+            'nombre_evento' => $titulo,
+            'correo_notificaciones' => "org.{$ts}@mavoo.fit",
+            'valor_inscripcion' => '65000',
+            'link_pago' => 'https://mpago.la/2mFP7V2',
+            'pago_obligatorio' => '1',
+            'modalidad' => 'Dobles',
+            'inscripciones_inicio' => $inicio,
+            'inscripciones_cierre' => $cierre,
+        ]);
+        $ajustesCtrl->guardarAction();
+
+        $stmtEv = self::$pdo->prepare('SELECT * FROM mod_eventos WHERE titulo = ? ORDER BY id DESC LIMIT 1');
+        $stmtEv->execute([$titulo]);
+        $evRow = $stmtEv->fetch(\PDO::FETCH_ASSOC);
+        $this->assertNotEmpty($evRow);
+        self::$cleanupEventIds[] = (int) $evRow['id'];
+        $token = (string) $evRow['inscripcion'];
+
+        $catLista = self::$pdo->query("SELECT uuid FROM mod_gestion_categorias_listas WHERE deporte = 'padel' LIMIT 1")->fetchColumn();
+        $catUuid = \Ramsey\Uuid\Uuid::uuid4()->toString();
+        self::$pdo->prepare(
+            "INSERT INTO mod_gestion_categorias (mod_evento_id, uuid, categoria, color, inscritos, limite, a_considerar, activo, created_at, updated_at)
+             VALUES (?, ?, ?, '#0165ef', 0, 10, 10, 1, NOW(), NOW())"
+        )->execute([(int) $evRow['id'], $catUuid, $catLista]);
+
+        $sentMails = [];
+        $fakeMailer = new \Ligas\Service\MailerService([], static function (string $toEmail, string $toName, string $subject, string $html) use (&$sentMails): void {
+            $sentMails[] = compact('toEmail', 'toName', 'subject', 'html');
+        });
+        $regCtrl = new RegistroController(self::$db, [], $fakeMailer);
+        $chileUuid = (string) self::$pdo->query("SELECT uuid FROM paises WHERE LOWER(sigla) = 'cl' LIMIT 1")->fetchColumn();
+        $mail1 = "pay1.{$ts}@mavoo.fit";
+        $mail2 = "pay2.{$ts}@mavoo.fit";
+
+        // 2. Intentar inscribirse SIN confirma_pago => debe rechazar (422) y NO enviar correos
+        $this->attachEvent($regCtrl, ['token' => $token], 'POST', [
+            'nombre1' => 'Pago Prueba Uno',
+            'modalidad1' => 'hombre',
+            'pais1' => $chileUuid,
+            'documento1' => '11111111-1',
+            'correo1' => $mail1,
+            'telefono1' => '56912345678',
+            'nombre2' => 'Pago Prueba Dos',
+            'modalidad2' => 'hombre',
+            'pais2' => $chileUuid,
+            'documento2' => '22222222-2',
+            'correo2' => $mail2,
+            'telefono2' => '56987654321',
+            'categoria' => $catUuid,
+        ]);
+        $vmNoPay = $regCtrl->inscribirAction();
+        $this->assertSame('ligas/registro/index', $vmNoPay->getTemplate());
+        $this->assertSame(422, $regCtrl->getResponse()->getStatusCode());
+        $this->assertEmpty($sentMails);
+
+        // 3. Con confirma_pago = 1 + comprobante => inscribe y despacha 3 correos (jugador 1, jugador 2, organizador)
+        $this->attachEvent($regCtrl, ['token' => $token], 'POST', [
+            'nombre1' => 'Pago Prueba Uno',
+            'modalidad1' => 'hombre',
+            'pais1' => $chileUuid,
+            'documento1' => '11111111-1',
+            'correo1' => $mail1,
+            'telefono1' => '56912345678',
+            'nombre2' => 'Pago Prueba Dos',
+            'modalidad2' => 'hombre',
+            'pais2' => $chileUuid,
+            'documento2' => '22222222-2',
+            'correo2' => $mail2,
+            'telefono2' => '56987654321',
+            'categoria' => $catUuid,
+            'confirma_pago' => '1',
+            'comprobante_pago' => 'MP-998877',
+        ]);
+        $vmOk = $regCtrl->inscribirAction();
+        $this->assertSame('ligas/registro/exito', $vmOk->getTemplate());
+        $this->assertCount(3, $sentMails);
+
+        $recipients = array_column($sentMails, 'toEmail');
+        $this->assertContains($mail1, $recipients);
+        $this->assertContains($mail2, $recipients);
+        $this->assertContains("org.{$ts}@mavoo.fit", $recipients);
+        $this->assertStringContainsString('https://mpago.la/2mFP7V2', $sentMails[0]['html']);
+        $this->assertStringContainsString('MP-998877', $sentMails[2]['html']);
+
+        foreach ([$mail1, $mail2] as $mTmp) {
+            $stmtU = self::$pdo->prepare('SELECT id FROM users WHERE email = ?');
+            $stmtU->execute([$mTmp]);
+            $uVal = (int) $stmtU->fetchColumn();
+            if ($uVal > 0) {
+                self::$cleanupUserIds[] = $uVal;
+            }
+        }
+    }
 }

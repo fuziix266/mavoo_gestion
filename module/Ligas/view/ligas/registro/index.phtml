@@ -18,6 +18,10 @@ $valorInsc = $ajuste['valor_inscripcion'] ?? null;
 $valorNum = is_numeric($valorInsc) ? (float) $valorInsc : 0.0;
 $restrTotal = (int) ($ajuste['restriccion_total'] ?? 0);
 $restrDiaria = (int) ($ajuste['restriccion_diaria'] ?? 0);
+$linkPago = \Ligas\Service\InscripcionService::resolverLinkPago($ajuste);
+$pagoObligatorio = \Ligas\Service\InscripcionService::esPagoObligatorio($ajuste);
+$confirmaPagoOld = (($old['confirma_pago'] ?? '') === '1');
+$comprobanteOld = (string) ($old['comprobante_pago'] ?? '');
 
 $chileUuid = '';
 foreach ($paises as $p) {
@@ -257,6 +261,52 @@ $actionUrl = $this->url('ligas.registro.inscribir', ['token' => $token]);
         .submit-btn:disabled { opacity: 0.65; cursor: not-allowed; }
         .date-group { margin-bottom: 14px; }
         .date-title { font-size: 0.9rem; font-weight: 700; color: #334155; }
+        .pay-hero {
+            margin-top: 18px;
+            padding: 18px 20px;
+            border-radius: 14px;
+            background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+            border: 2px solid #f59e0b;
+            text-align: center;
+        }
+        .pay-hero-title { font-weight: 800; color: #92400e; font-size: 1.05rem; margin-bottom: 6px; }
+        .pay-hero-sub { font-size: 0.92rem; color: #78350f; margin-bottom: 12px; }
+        .pay-btn {
+            display: inline-block;
+            background: #009ee3;
+            color: #fff !important;
+            text-decoration: none;
+            font-weight: 800;
+            padding: 12px 24px;
+            border-radius: 10px;
+            box-shadow: 0 6px 16px rgba(0, 158, 227, 0.28);
+            font-size: 1rem;
+        }
+        .pay-btn:hover { background: #0082bc; }
+        .pay-confirm-box {
+            border: 2px solid #f59e0b;
+            background: #fffbeb;
+            border-radius: 14px;
+            padding: 20px;
+            margin-bottom: 22px;
+        }
+        .pay-check-row {
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            margin-top: 14px;
+            padding: 12px;
+            background: #fff;
+            border: 1px solid #fcd34d;
+            border-radius: 10px;
+            cursor: pointer;
+        }
+        .pay-check-row input[type="checkbox"] {
+            width: 20px;
+            height: 20px;
+            margin-top: 2px;
+            flex-shrink: 0;
+        }
         @media (max-width: 720px) {
             .form-grid { grid-template-columns: 1fr; }
             .reg-title { font-size: 1.55rem; }
@@ -284,6 +334,25 @@ $actionUrl = $this->url('ligas.registro.inscribir', ['token' => $token]);
                 <?php endif; ?>
                 <?php if ($valorNum > 0): ?>
                     <div class="reg-price-pill">Valor inscripción: $<?= number_format($valorNum, 0, ',', '.') ?></div>
+                <?php endif; ?>
+                <?php if ($linkPago !== null): ?>
+                    <div class="pay-hero">
+                        <div class="pay-hero-title">
+                            💳 <?= $pagoObligatorio ? 'Paso 1: Pago obligatorio para validar tu inscripción' : 'Enlace oficial de pago' ?>
+                            <?= $valorNum > 0 ? ' ($' . number_format($valorNum, 0, ',', '.') . ')' : '' ?>
+                        </div>
+                        <div class="pay-hero-sub">
+                            <?= $pagoObligatorio
+                                ? 'Realiza primero el pago en el portal oficial antes de enviar tu inscripción.'
+                                : 'Puedes realizar tu pago directamente en el siguiente portal oficial.' ?>
+                        </div>
+                        <a href="<?= htmlspecialchars($linkPago, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener" class="pay-btn" id="btnPagarArriba">
+                            💳 Pagar inscripción aquí
+                        </a>
+                        <div style="margin-top:8px; font-size:0.84rem; color:#78350f; word-break:break-all;">
+                            Enlace directo: <a href="<?= htmlspecialchars($linkPago, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener" style="color:#92400e; font-weight:700;"><?= $this->escapeHtml($linkPago) ?></a>
+                        </div>
+                    </div>
                 <?php endif; ?>
                 <div class="reg-meta">
                     <?php if (! empty($ajuste['fecha_inicio'])): ?>
@@ -483,6 +552,37 @@ $actionUrl = $this->url('ligas.registro.inscribir', ['token' => $token]);
                             </div>
                         <?php endif; ?>
 
+                        <?php if ($linkPago !== null): ?>
+                            <div class="pay-confirm-box" id="payConfirmBox">
+                                <div class="section-title" style="color:#92400e; margin-bottom:8px;">
+                                    💳 Pago de Inscripción<?= $valorNum > 0 ? ' ($' . number_format($valorNum, 0, ',', '.') . ')' : '' ?>
+                                </div>
+                                <p style="font-size:0.92rem; color:#78350f; margin-bottom:12px;">
+                                    <?= $pagoObligatorio
+                                        ? 'No es posible completar la inscripción sin haber pagado previamente. Si aún no pagas, abre el botón de pago ahora y luego marca la casilla de confirmación:'
+                                        : 'Enlace directo para abonar tu inscripción:' ?>
+                                </p>
+                                <div style="display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-bottom:12px;">
+                                    <a href="<?= htmlspecialchars($linkPago, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener" class="pay-btn" id="btnPagarFormulario">
+                                        💳 Ir a pagar ahora
+                                    </a>
+                                    <span style="font-size:0.86rem; color:#78350f; word-break:break-all;"><?= $this->escapeHtml($linkPago) ?></span>
+                                </div>
+                                <div class="field" style="margin-top:10px;">
+                                    <label for="comprobantePagoInput">N° de comprobante / operación (opcional)</label>
+                                    <input type="text" id="comprobantePagoInput" name="comprobante_pago" placeholder="Ej: #12345678 o nombre del pagador en MercadoPago" value="<?= $this->escapeHtmlAttr($comprobanteOld) ?>">
+                                </div>
+                                <?php if ($pagoObligatorio): ?>
+                                    <label class="pay-check-row" for="confirmaPagoInput">
+                                        <input type="checkbox" id="confirmaPagoInput" name="confirma_pago" value="1" <?= $confirmaPagoOld ? 'checked' : '' ?> required>
+                                        <span style="font-size:0.93rem; font-weight:700; color:#78350f;">
+                                            Confirmo que ya realicé el pago de la inscripción en el enlace oficial del torneo. *
+                                        </span>
+                                    </label>
+                                <?php endif; ?>
+                            </div>
+                        <?php endif; ?>
+
                         <button type="submit" class="submit-btn" id="btnSubmitRegistro">Confirmar Inscripción</button>
                     </form>
                 </div>
@@ -562,6 +662,13 @@ $actionUrl = $this->url('ligas.registro.inscribir', ['token' => $token]);
             if (catInput && !catInput.value) {
                 e.preventDefault();
                 alert('Por favor selecciona una categoría antes de enviar.');
+                return;
+            }
+            const confirmaPagoEl = document.getElementById('confirmaPagoInput');
+            if (confirmaPagoEl && !confirmaPagoEl.checked) {
+                e.preventDefault();
+                alert('Debes realizar el pago en el enlace oficial del torneo y marcar la casilla de confirmación antes de inscribirte.');
+                confirmaPagoEl.focus();
                 return;
             }
             const hiddenWrap = document.getElementById('restrHiddenContainer');

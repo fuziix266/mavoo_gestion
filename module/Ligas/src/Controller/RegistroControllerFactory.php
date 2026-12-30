@@ -12,6 +12,8 @@ class RegistroControllerFactory implements FactoryInterface
 {
     public function __invoke(ContainerInterface $container, $requestedName, ?array $options = null): RegistroController
     {
-        return new RegistroController($container->get(Adapter::class));
+        $config = $container->has('config') ? (array) $container->get('config') : [];
+
+        return new RegistroController($container->get(Adapter::class), $config);
     }
 }

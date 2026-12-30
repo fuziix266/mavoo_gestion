@@ -9,6 +9,7 @@ use Laminas\Mvc\Controller\AbstractActionController;
 use Laminas\View\Model\JsonModel;
 use Laminas\View\Model\ViewModel;
 use Ligas\Service\InscripcionService;
+use Ligas\Service\MailerService;
 use Ramsey\Uuid\Uuid;
 
 /**
@@ -22,11 +23,23 @@ class RegistroController extends AbstractActionController
 {
     private Adapter $db;
 
+    private MailerService $mailer;
+
     private ?\PDO $pdoSingleton = null;
 
-    public function __construct(Adapter $db)
+    public function __construct(Adapter $db, array $config = [], ?MailerService $mailer = null)
     {
         $this->db = $db;
+        if (empty($config)) {
+            $globalFile = dirname(__DIR__, 4) . '/config/autoload/global.php';
+            if (is_file($globalFile)) {
+                $loaded = require $globalFile;
+                if (is_array($loaded)) {
+                    $config = $loaded;
+                }
+            }
+        }
+        $this->mailer = $mailer ?? new MailerService($config);
     }
 
     public function indexAction(): ViewModel
@@ -74,6 +87,7 @@ class RegistroController extends AbstractActionController
             return $this->redirect()->toRoute('ligas.registro', ['token' => $token]);
         }
 
+        InscripcionService::ensureAjustesPagoSchema($this->getPdo());
         $evento = $this->findEventoByToken($token);
         if (! $evento) {
             return $this->renderFormulario($token, ['El enlace de inscripción no existe o fue deshabilitado.'], [], 404);
@@ -85,6 +99,11 @@ class RegistroController extends AbstractActionController
         if ($ventana['estado'] !== 'abierto') {
             return $this->renderFormulario($token, [$ventana['mensaje']], $post, 422);
         }
+
+        $linkPago = InscripcionService::resolverLinkPago($ajuste);
+        $pagoObligatorio = InscripcionService::esPagoObligatorio($ajuste);
+        $confirmaPago = ($post['confirma_pago'] ?? '') === '1';
+        $comprobantePago = mb_substr(trim((string) ($post['comprobante_pago'] ?? '')), 0, 120, 'UTF-8');
 
         $modalidadEvento = strtolower(trim((string) ($ajuste['modalidad'] ?? 'dobles')));
         $esSingles = in_array($modalidadEvento, ['singles', 'individual'], true);
@@ -98,6 +117,10 @@ class RegistroController extends AbstractActionController
         $paisesMap = $this->getPaisesMap();
         $jugadoresInput = [];
         $errores = [];
+
+        if ($linkPago !== null && $pagoObligatorio && ! $confirmaPago) {
+            $errores[] = 'Para inscribirte primero debes realizar el pago en el enlace oficial (' . $linkPago . ') y marcar la casilla de confirmación de pago.';
+        }
 
         for ($idx = 1; $idx <= $numJugadores; $idx++) {
             $nombre = trim((string) ($post['nombre' . $idx] ?? ''));
@@ -350,7 +373,13 @@ class RegistroController extends AbstractActionController
             )->execute([
                 Uuid::uuid4()->toString(),
                 (int) $evento['id'],
-                json_encode(['nombres' => $nombresRegistrados, 'origen' => 'formulario_publico'], JSON_UNESCAPED_UNICODE),
+                json_encode([
+                    'nombres' => $nombresRegistrados,
+                    'origen' => 'formulario_publico',
+                    'pago_confirmado' => $linkPago !== null ? $confirmaPago : null,
+                    'comprobante_pago' => $comprobantePago !== '' ? $comprobantePago : null,
+                    'link_pago' => $linkPago,
+                ], JSON_UNESCAPED_UNICODE),
                 json_encode(['usuarios_uuids' => $uuidsRegistrados, 'categoria_uuid' => $categoriaUuid, 'nomina_uuid' => $nominaUuid]),
                 $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0',
                 substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? 'Web'), 0, 250),
@@ -358,14 +387,53 @@ class RegistroController extends AbstractActionController
 
             $pdo->commit();
 
-            $categoriaNombre = trim(((string) ($categoria['titulo'] ?? '')) . ' ' . ((string) ($categoria['subtitulo'] ?? '')));
+            $categoriaNombre = trim(((string) ($categoria['titulo'] ?? '')) . ' ' . ((string) ($categoria['subtitulo'] ?? ''))) ?: 'Categoría';
+            $totalInscritosPost = $inscritosActuales + 1;
+            $cuposDisponiblesPost = $limite > 0 ? max(0, $limite - $totalInscritosPost) : 'Sin Límite';
+
+            $nominaRowsMail = $this->dbQuery(
+                'SELECT n.id AS nomina_id, n.orden, nd.name, nd.documento
+                   FROM mod_gestion_nominas n
+                   INNER JOIN mod_gestion_nominas_detalles nd ON nd.mod_gestion_nomina_uuid = n.uuid AND nd.activo = 1
+                  WHERE n.mod_gestion_categoria_uuid = ?
+                  ORDER BY n.orden ASC, nd.id ASC',
+                [$categoriaUuid]
+            );
+            $nominaAgrupada = [];
+            foreach ($nominaRowsMail as $nr) {
+                $nid = (int) $nr['nomina_id'];
+                if (! isset($nominaAgrupada[$nid])) {
+                    $nominaAgrupada[$nid] = ['orden' => (int) $nr['orden'], 'detalles' => []];
+                }
+                $nominaAgrupada[$nid]['detalles'][] = ['name' => $nr['name'], 'documento' => $nr['documento']];
+            }
+
+            $mailRes = $this->mailer->enviarConfirmacionesInscripcion([
+                'evento_titulo' => trim((string) ($ajuste['nombre_evento'] ?? ($evento['titulo'] ?? 'Torneo Mavoo'))),
+                'categoria_nombre' => $categoriaNombre,
+                'orden' => $nextOrden,
+                'total_inscritos' => $totalInscritosPost,
+                'cupos_disponibles' => $cuposDisponiblesPost,
+                'jugadores' => $jugadoresInput,
+                'correo_admin' => (string) ($ajuste['correo_notificaciones'] ?? ''),
+                'valor_inscripcion' => $ajuste['valor_inscripcion'] ?? null,
+                'link_pago' => $linkPago ?? '',
+                'pago_confirmado' => $confirmaPago,
+                'comprobante_pago' => $comprobantePago,
+                'descripcion_evento' => (string) ($ajuste['descripcion_evento'] ?? ''),
+                'nomina_actual' => array_values($nominaAgrupada),
+            ]);
+
             $viewModel = new ViewModel([
                 'evento' => $evento,
                 'ajuste' => $ajuste,
-                'categoriaNombre' => $categoriaNombre ?: 'Categoría',
+                'categoriaNombre' => $categoriaNombre,
                 'jugadores' => $jugadoresInput,
                 'orden' => $nextOrden,
                 'token' => $token,
+                'linkPago' => $linkPago,
+                'comprobantePago' => $comprobantePago,
+                'emailsEnviados' => $mailRes['enviados'],
             ]);
             $viewModel->setTerminal(true);
             $viewModel->setTemplate('ligas/registro/exito');
@@ -388,6 +456,7 @@ class RegistroController extends AbstractActionController
 
     private function renderFormulario(string $token, array $errores = [], array $old = [], int $statusCode = 200): ViewModel
     {
+        InscripcionService::ensureAjustesPagoSchema($this->getPdo());
         $evento = $token !== '' ? $this->findEventoByToken($token) : null;
         if (! $evento) {
             $this->getResponse()->setStatusCode(404);

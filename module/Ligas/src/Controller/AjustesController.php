@@ -46,6 +46,7 @@ class AjustesController extends AbstractActionController
         $identity = $this->auth->getIdentity() ?? [];
         $userId = (int) ($identity['id'] ?? 0);
         $esSuperAdmin = $this->esSuperAdmin($userId);
+        InscripcionService::ensureAjustesPagoSchema($this->getPdo());
 
         $evento = null;
         $ultimoAjuste = null;
@@ -137,6 +138,7 @@ class AjustesController extends AbstractActionController
         $userId = (int) ($identity['id'] ?? 0);
         $deporte = $this->params()->fromRoute('deporte', 'padel');
         $uuidPost = trim((string) ($post['uuid'] ?? ''));
+        InscripcionService::ensureAjustesPagoSchema($this->getPdo());
 
         // Obtener o crear el evento
         if ($uuidPost !== '') {
@@ -202,6 +204,7 @@ class AjustesController extends AbstractActionController
             'correo_notificaciones', 'telefono', 'bloques_grupo', 'modalidad',
             'pagina_web', 'inscripciones_inicio', 'inscripciones_cierre',
             'restriccion_total', 'restriccion_diaria', 'descripcion_evento', 'valor_inscripcion',
+            'link_pago', 'pago_obligatorio',
         ];
 
         $datosAjuste = [
@@ -218,14 +221,23 @@ class AjustesController extends AbstractActionController
         $cambios = [];
         $camposNullSiVacio = [
             'fecha_inicio', 'inscripciones_inicio', 'inscripciones_cierre',
-            'valor_inscripcion', 'bloques_grupo', 'restriccion_total', 'restriccion_diaria', 'pais_uuid',
+            'valor_inscripcion', 'bloques_grupo', 'restriccion_total', 'restriccion_diaria', 'pais_uuid', 'link_pago',
         ];
         $camposNumericos = ['valor_inscripcion', 'restriccion_total', 'restriccion_diaria'];
         $camposFecha = ['fecha_inicio', 'inscripciones_inicio', 'inscripciones_cierre'];
         foreach ($camposFormulario as $campo) {
-            $nuevoValor = $campo === 'descripcion_evento'
-                ? ($post['editor'] ?? ($post['descripcion_evento'] ?? null))
-                : ($post[$campo] ?? null);
+            $nuevoValor = match ($campo) {
+                'descripcion_evento' => ($post['editor'] ?? ($post['descripcion_evento'] ?? null)),
+                'pago_obligatorio' => ! empty($post['pago_obligatorio']) ? '1' : '0',
+                default => ($post[$campo] ?? null),
+            };
+
+            if ($campo === 'link_pago' && is_string($nuevoValor)) {
+                $nuevoValor = trim($nuevoValor);
+                if ($nuevoValor !== '' && ! preg_match('#^https?://#i', $nuevoValor)) {
+                    $nuevoValor = 'https://' . $nuevoValor;
+                }
+            }
 
             if (is_string($nuevoValor) && trim($nuevoValor) === '' && in_array($campo, $camposNullSiVacio, true)) {
                 $nuevoValor = null;

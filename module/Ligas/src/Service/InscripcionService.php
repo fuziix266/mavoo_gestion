@@ -319,4 +319,62 @@ class InscripcionService
             'mensaje' => $ventana['mensaje'],
         ];
     }
+
+    /**
+     * Garantiza de forma idempotente que `mod_gestion_ajustes` tenga `link_pago` y `pago_obligatorio`.
+     */
+    public static function ensureAjustesPagoSchema(\PDO $pdo): void
+    {
+        static $verified = false;
+        if ($verified) {
+            return;
+        }
+        try {
+            $col = $pdo->query("SHOW COLUMNS FROM mod_gestion_ajustes LIKE 'link_pago'")->fetch(\PDO::FETCH_ASSOC);
+            if (! $col) {
+                $pdo->exec(
+                    'ALTER TABLE mod_gestion_ajustes
+                     ADD COLUMN link_pago VARCHAR(500) NULL AFTER valor_inscripcion,
+                     ADD COLUMN pago_obligatorio TINYINT(1) NOT NULL DEFAULT 1 AFTER link_pago'
+                );
+            }
+            $verified = true;
+        } catch (\Throwable $e) {
+            // Si falta privilegio DDL o ya existe por concurrencia, continuar sin interrumpir
+            $verified = true;
+        }
+    }
+
+    /**
+     * Resuelve el enlace de pago oficial desde `link_pago` o, como respaldo, detectándolo en `descripcion_evento`.
+     */
+    public static function resolverLinkPago(?array $ajuste): ?string
+    {
+        $directo = trim((string) ($ajuste['link_pago'] ?? ''));
+        if ($directo !== '' && preg_match('#^https?://#i', $directo)) {
+            return $directo;
+        }
+
+        $desc = html_entity_decode(strip_tags((string) ($ajuste['descripcion_evento'] ?? '')), ENT_QUOTES, 'UTF-8');
+        if ($desc !== '' && preg_match('#https?://(?:[^\s<>"\']*?(?:mpago\.la|mercadopago\.|flow\.cl|webpay|khipu|stripe\.com|pagos?\.)[^\s<>"\']*)#i', $desc, $m)) {
+            return rtrim($m[0], '.,;)]');
+        }
+
+        return null;
+    }
+
+    /**
+     * Indica si el torneo exige confirmar el pago antes de completar la inscripción.
+     */
+    public static function esPagoObligatorio(?array $ajuste): bool
+    {
+        if (self::resolverLinkPago($ajuste) === null) {
+            return false;
+        }
+        if (! isset($ajuste['pago_obligatorio'])) {
+            return true;
+        }
+
+        return (int) $ajuste['pago_obligatorio'] === 1;
+    }
 }

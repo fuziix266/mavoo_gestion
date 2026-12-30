@@ -234,6 +234,21 @@ $errorAcceso = $this->errorAcceso ?? null;
                                     <label class="form-label"><?= __('deporte_padel.valor_inscripcion') ?></label>
                                     <input type="number" step="0.01" min="0" name="valor_inscripcion" class="form-control" placeholder="<?= __('deporte_padel.placeholder_valor_inscripcion') ?>" <?= in_array('valor_inscripcion', $bloqueados) ? 'readonly disabled' : '' ?> value="<?= $this->escapeHtmlAttr((string) old('valor_inscripcion', $ultimoAjuste['valor_inscripcion'] ?? '')) ?>">
                                 </div>
+                                <?php
+                                    $linkPagoVal = trim((string) old('link_pago', $ultimoAjuste['link_pago'] ?? (\Ligas\Service\InscripcionService::resolverLinkPago($ultimoAjuste) ?? '')));
+                                    $pagoObligVal = ! isset($ultimoAjuste['pago_obligatorio']) || (int) $ultimoAjuste['pago_obligatorio'] === 1;
+                                ?>
+                                <div class="col-md-6 mb-3">
+                                    <label class="form-label">Enlace de pago (MercadoPago / Flow / Webpay)</label>
+                                    <input type="url" name="link_pago" class="form-control" placeholder="https://mpago.la/..." <?= in_array('link_pago', $bloqueados) ? 'readonly disabled' : '' ?> value="<?= $this->escapeHtmlAttr($linkPagoVal) ?>">
+                                    <div class="form-check mt-2">
+                                        <input type="hidden" name="pago_obligatorio" value="0">
+                                        <input class="form-check-input" type="checkbox" name="pago_obligatorio" id="pagoObligatorioCheck" value="1" <?= $pagoObligVal ? 'checked' : '' ?>>
+                                        <label class="form-check-label small" for="pagoObligatorioCheck">
+                                            Exigir pago y confirmación antes de permitir inscribirse
+                                        </label>
+                                    </div>
+                                </div>
                                 <div class="col-md-6 mb-3">
                                     <label class="form-label"><?= __('deporte_padel.descripcion_evento') ?></label>
                                     <?php $bloqueado = in_array('descripcion_evento', $bloqueados); ?>

@@ -5,6 +5,9 @@ $categoriaNombre = (string) ($this->categoriaNombre ?? '');
 $jugadores = $this->jugadores ?? [];
 $orden = (int) ($this->orden ?? 1);
 $token = (string) ($this->token ?? '');
+$linkPago = $this->linkPago ?? null;
+$comprobantePago = trim((string) ($this->comprobantePago ?? ''));
+$emailsEnviados = (array) ($this->emailsEnviados ?? []);
 $tituloEvento = trim((string) ($ajuste['nombre_evento'] ?? ($evento['titulo'] ?? 'Torneo Mavoo')));
 $volverUrl = $this->url('ligas.registro', ['token' => $token]);
 ?>
@@ -87,7 +90,20 @@ $volverUrl = $this->url('ligas.registro', ['token' => $token]);
                 (<?= $this->escapeHtml((string) ($j['documento'] ?? '')) ?> · <?= $this->escapeHtml((string) ($j['correo'] ?? '')) ?>)
             </p>
         <?php endforeach; ?>
+        <?php if ($comprobantePago !== ''): ?>
+            <p><strong>Comprobante / Referencia de pago:</strong> <?= $this->escapeHtml($comprobantePago) ?></p>
+        <?php endif; ?>
+        <?php if (! empty($emailsEnviados)): ?>
+            <p style="color:#047857;"><strong>Correos de confirmación enviados:</strong> <?= $this->escapeHtml(implode(', ', $emailsEnviados)) ?></p>
+        <?php endif; ?>
     </div>
+    <?php if (! empty($linkPago)): ?>
+        <div style="margin-bottom:18px;">
+            <a href="<?= htmlspecialchars((string) $linkPago, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener" style="display:inline-block; background:#009ee3; color:#fff; text-decoration:none; font-weight:700; padding:11px 20px; border-radius:10px;">
+                💳 Abrir enlace de pago (<?= $this->escapeHtml((string) $linkPago) ?>)
+            </a>
+        </div>
+    <?php endif; ?>
     <a href="<?= $this->escapeHtmlAttr($volverUrl) ?>" class="btn-back">Volver al formulario de inscripción</a>
 </div>
 </body>
